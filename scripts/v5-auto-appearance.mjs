@@ -481,25 +481,59 @@ check(
   !!nextFocus,
   nextFocus ? JSON.stringify(nextFocus.timer) : 'timeout'
 );
+// 最后一段到点达标：新版不再自动返回，照常进入休息并继续循环
 const afterDone = await waitFor(async () => {
   const s = await storeNow();
-  return s && !s.timer && s.records.some((r) => r.itemId === 'live' && r.kind === 'done' && r.periodKey === TODAY) ? s : null;
+  return s &&
+    s.timer &&
+    s.timer.phase === 'break' &&
+    s.timer.auto === true &&
+    s.records.some((r) => r.itemId === 'live' && r.kind === 'done' && r.periodKey === TODAY)
+    ? s
+    : null;
 }, 6000, 80);
-check('最后一段到点达标后连续循环结束并返回（timer=null）', !!afterDone, afterDone ? 'done' : 'timeout');
-await sleep(350);
-const endedDom = await page.evaluate(() => ({
-  modal: !!document.querySelector('.modal'),
-  rowDone: [...document.querySelectorAll('.item-row')].some(
-    (e) => e.querySelector('.item-title')?.textContent?.includes('连续番茄目标') && e.classList.contains('is-done')
-  )
-}));
-check('达标返回后弹层关闭、目标行显示已完成', !endedDom.modal && endedDom.rowDone, JSON.stringify(endedDom));
+check('最后一段到点达标后不自动返回，照常进入休息（timer 保持 break/auto）', !!afterDone, afterDone ? JSON.stringify(afterDone.timer) : 'timeout');
 const liveRecs = afterDone ? afterDone.records.filter((r) => r.itemId === 'live' && r.kind === 'focus') : [];
 check(
-  '连续两段专注都写入记录（2 秒 + 1 秒 加上原 57 秒）',
+  '连续两段专注都写入记录（2 秒 + 1 秒 加上原 57 秒 = 60 秒）',
   liveRecs.reduce((n, r) => n + (r.seconds || 0), 0) === 60,
   JSON.stringify(liveRecs.map((r) => r.seconds))
 );
+const doneRecs = afterDone ? afterDone.records.filter((r) => r.itemId === 'live' && r.kind === 'done') : [];
+check('达标只生成一条 done 记录', doneRecs.length === 1, `done=${doneRecs.length}`);
+
+// 休息结束后仍自动开始下一段专注（完整番茄时长 2 秒），持续循环
+const loopFocus = await waitFor(async () => {
+  const s = await storeNow();
+  return s &&
+    s.timer &&
+    s.timer.phase === 'focus' &&
+    s.timer.auto === true &&
+    s.timer.durationSec === 2 &&
+    typeof s.timer.startedAt === 'number' &&
+    s.records.some((r) => r.itemId === 'live' && r.kind === 'done')
+    ? s
+    : null;
+}, 8000, 80);
+check('达标后休息结束仍自动开始下一段专注（完整时长），不自动停止', !!loopFocus, loopFocus ? JSON.stringify(loopFocus.timer) : 'timeout');
+await sleep(350);
+const endedDom = await page.evaluate(() => ({
+  modal: !!document.querySelector('.modal'),
+  title: document.querySelector('.modal-title')?.textContent?.trim() || '',
+  rowDone: [...document.querySelectorAll('.item-row')].some(
+    (e) => e.querySelector('.item-title')?.textContent?.includes('连续番茄目标') && e.classList.contains('is-done')
+  ),
+  cont: document.querySelector('.timer-cont')?.textContent || '',
+  contDone: !!document.querySelector('.timer-cont.is-done'),
+  foot: [...document.querySelectorAll('.modal-foot button')].map((b) => b.textContent.trim())
+}));
+check(
+  '达标后弹层仍停留在专注中、目标行显示已完成、提示只写「目标已达标」',
+  endedDom.modal && endedDom.title === '专注中' && endedDom.rowDone && endedDom.contDone &&
+    endedDom.cont.includes('目标已达标') && !endedDom.cont.includes('自动返回') && !endedDom.cont.includes('结束后返回'),
+  JSON.stringify(endedDom)
+);
+check('弹层停止按钮已改为「结束计时」', endedDom.foot.includes('结束计时') && !endedDom.foot.includes('放弃本段'), JSON.stringify(endedDom.foot));
 
 // ================= 四、休息时长 0：无缝衔接下一段 =================
 d = await storeNow();
@@ -510,17 +544,23 @@ await reload('today');
 await clickRowStart('无休息衔接目标');
 const sawBreak = { hit: false };
 let zeroDone = false;
+let zeroTimer = null;
 const zeroStart = Date.now();
-while (Date.now() - zeroStart < 7000) {
+while (Date.now() - zeroStart < 8000) {
   const s = await storeNow();
   if (s?.timer?.phase === 'break') sawBreak.hit = true;
-  if (s && !s.timer && s.records.some((r) => r.itemId === 'zero' && r.kind === 'done' && r.periodKey === TODAY)) {
+  if (s && s.timer && s.records.some((r) => r.itemId === 'zero' && r.kind === 'done' && r.periodKey === TODAY)) {
     zeroDone = true;
+    zeroTimer = s.timer;
     break;
   }
-  await sleep(90);
+  await sleep(70);
 }
-check('休息时长为 0 时直接无缝进入下一段并直到达标', zeroDone && !sawBreak.hit, `done=${zeroDone} sawBreak=${sawBreak.hit}`);
+check(
+  '休息时长为 0 时无缝衔接下一段，达标后仍继续计时（不返回、不进入休息）',
+  zeroDone && !sawBreak.hit && !!zeroTimer && zeroTimer.phase === 'focus' && zeroTimer.auto === true && typeof zeroTimer.startedAt === 'number',
+  `done=${zeroDone} sawBreak=${sawBreak.hit} timer=${JSON.stringify(zeroTimer)}`
+);
 
 // ================= 五、刷新恢复时自动衔接两轮 =================
 d = await storeNow();
@@ -559,8 +599,9 @@ await writeData(d);
 await reload('today');
 d = await storeNow();
 check(
-  '两段累计 120 秒达标后结束返回且不进入休息',
-  d.timer === null && d.records.some((r) => r.itemId === 'restore' && r.kind === 'done' && r.periodKey === TODAY),
+  '两段累计 120 秒达标后不返回，照常进入休息并保持连续（timer 为 break/auto）',
+  !!d.timer && d.timer.phase === 'break' && d.timer.auto === true && d.timer.chained === true &&
+    d.records.some((r) => r.itemId === 'restore' && r.kind === 'done' && r.periodKey === TODAY),
   JSON.stringify({ timer: d.timer, focus: d.records.filter((r) => r.itemId === 'restore' && r.kind === 'focus').map((r) => r.seconds) })
 );
 
@@ -611,11 +652,11 @@ const skipDom = await page.evaluate(() => ({
   cont: document.querySelector('.timer-cont')?.textContent || ''
 }));
 check('跳过休息后仍停留在连续番茄弹层中', skipDom.title === '专注中' && skipDom.cont.includes('连续番茄'), JSON.stringify(skipDom));
-// 放弃本段收尾
-await clickModalFoot('放弃本段');
+// 「结束计时」收尾
+await clickModalFoot('结束计时');
 await sleep(500);
 d = await storeNow();
-check('放弃本段可随时结束连续番茄', d.timer === null, JSON.stringify(d.timer));
+check('「结束计时」可随时结束连续番茄', d.timer === null, JSON.stringify(d.timer));
 
 // ================= 八、设置页开关联动 =================
 await page.goto(BASE + '/#/settings', { waitUntil: 'networkidle2' });

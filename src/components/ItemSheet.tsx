@@ -129,16 +129,14 @@ export function ItemSheet({
             />
           </div>
           {active.auto !== false && data.settings.autoNextPomodoro !== false && (
-            <div className="timer-cont-inline">
-              <span className="timer-cont-badge">连续番茄</span>
+            <div className={'timer-cont-inline' + (progress.done ? ' is-done' : '')}>
+              <span className="timer-cont-badge">{progress.done ? '目标已达标' : '连续番茄'}</span>
               <span>
-                {active.phase === 'break'
-                  ? progress.done
-                    ? '目标已达标，休息结束后返回'
-                    : '休息结束或跳过后自动开始下一段'
-                  : progress.done
-                  ? '目标已达标，本段结束后自动返回'
-                  : '达标前自动衔接下一段专注'}
+                {progress.done
+                  ? '计时仍在继续，可随时点「结束计时」'
+                  : active.phase === 'break'
+                  ? '休息结束或跳过后自动开始下一段专注'
+                  : '达标前自动衔接下一段专注，达成后会提示'}
               </span>
             </div>
           )}
@@ -151,7 +149,7 @@ export function ItemSheet({
               {active.startedAt ? '暂停' : '继续'}
             </button>
             <button className="btn btn-danger btn-lg" onClick={abandonTimer}>
-              <IconStop size={13} /> 放弃本段
+              <IconStop size={13} /> 结束计时
             </button>
           </div>
         </div>

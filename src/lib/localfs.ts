@@ -11,6 +11,10 @@ export const PREV_FILE = 'study-plan-data.prev.json';
 export const BACKUP_DIR = 'backups';
 export const ASSET_DIR = 'assets';
 export const BG_ASSET_FILE = 'background.jpg';
+/** 连接数据文件夹后自动写入的 Windows 小工具：双击即可在资源管理器中打开本文件夹 */
+export const OPEN_HELPER_FILE = '打开数据文件夹.bat';
+/** 批处理内容只用 ASCII：%~dp0 为本 bat 所在目录（带结尾反斜杠） */
+export const OPEN_HELPER_TEXT = '@echo off\r\nstart "" "%~dp0"\r\n';
 
 /** 滚动快照保留份数与最小间隔；每日快照保留天数 */
 export const ROLLING_KEEP = 8;
@@ -265,6 +269,7 @@ export class LocalFsEngine {
         this.status = 'connected';
         this.lastError = null;
         this.emit();
+        await this.ensureOpenHelper();
         await this.reconcile();
       } else {
         this.status = 'needs-permission';
@@ -307,6 +312,7 @@ export class LocalFsEngine {
     this.lastError = null;
     this.emit();
     try {
+      await this.ensureOpenHelper();
       await this.reconcile();
     } catch (e) {
       this.handleFsError(e);
@@ -329,6 +335,7 @@ export class LocalFsEngine {
       this.status = 'connected';
       this.lastError = null;
       this.emit();
+      await this.ensureOpenHelper();
       await this.reconcile();
       return this.status === 'connected';
     } catch (e) {
@@ -464,6 +471,21 @@ export class LocalFsEngine {
     } catch (e) {
       this.handleFsError(e);
       return false;
+    }
+  }
+
+  /**
+   * 在数据文件夹根目录写入「打开数据文件夹.bat」：用户在资源管理器里双击即可打开本目录。
+   * 浏览器无法直接从网页拉起资源管理器，这是桌面端最接近「打开文件夹」的补充；
+   * 写入失败（如权限受限、只读介质）静默忽略，不影响连接与自动保存。
+   */
+  private async ensureOpenHelper(): Promise<void> {
+    const dir = this.handle;
+    if (!dir) return;
+    try {
+      await writeText(dir, OPEN_HELPER_FILE, OPEN_HELPER_TEXT);
+    } catch (e) {
+      console.warn('[localfs] open helper write failed', e);
     }
   }
 

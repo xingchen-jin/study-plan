@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useStore } from './store';
 import type { AppData } from './types';
 import { LocalFsEngine, type FsSnapshot } from './lib/localfs';
+import { DEFAULT_SETTINGS } from './types';
+import { Modal } from './components/ui';
 import {
   deleteBackgroundBlob,
   loadBackgroundBlob,
@@ -44,6 +46,8 @@ interface LocalApi {
   restorePermission: () => Promise<void>;
   saveNow: () => Promise<void>;
   disconnectFolder: () => Promise<void>;
+  /** 打开数据文件夹：复制路径并提示粘贴到资源管理器地址栏；剪贴板不可用时弹出手动复制 */
+  openFolder: () => Promise<void>;
   chooseBackground: (file: File) => Promise<void>;
   removeBackground: () => Promise<void>;
 }
@@ -240,6 +244,22 @@ export function LocalProvider({ children }: { children: React.ReactNode }) {
     storeRef.current.toast('已断开数据文件夹，数据仍保存在本机浏览器中');
   }, [engine]);
 
+  // 剪贴板不可用时的降级：弹窗展示路径供手动复制
+  const [manualPath, setManualPath] = useState<string | null>(null);
+  const openFolder = useCallback(async () => {
+    const raw = storeRef.current.data.settings.dataFolderPath;
+    const path = typeof raw === 'string' && raw.trim() ? raw.trim() : DEFAULT_SETTINGS.dataFolderPath;
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        throw new Error('clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(path);
+      storeRef.current.toast(`已复制数据文件夹路径：${path}（粘贴到文件资源管理器地址栏回车即可打开）`);
+    } catch {
+      setManualPath(path);
+    }
+  }, []);
+
   const chooseBackground = useCallback(
     async (file: File) => {
       setBgBusy(true);
@@ -281,13 +301,39 @@ export function LocalProvider({ children }: { children: React.ReactNode }) {
       restorePermission,
       saveNow,
       disconnectFolder,
+      openFolder,
       chooseBackground,
       removeBackground
     }),
-    [fs, bgUrl, bgBlob, bgBusy, pickFolder, restorePermission, saveNow, disconnectFolder, chooseBackground, removeBackground]
+    [fs, bgUrl, bgBlob, bgBusy, pickFolder, restorePermission, saveNow, disconnectFolder, openFolder, chooseBackground, removeBackground]
   );
 
-  return <LocalCtx.Provider value={api}>{children}</LocalCtx.Provider>;
+  return (
+    <LocalCtx.Provider value={api}>
+      {children}
+      {manualPath && (
+        <Modal
+          title="打开数据文件夹"
+          onClose={() => setManualPath(null)}
+          footer={
+            <button className="btn btn-primary" onClick={() => setManualPath(null)}>
+              知道了
+            </button>
+          }
+        >
+          <div className="folder-note">
+            当前浏览器不允许自动写入剪贴板，请手动复制下面的路径，粘贴到 Windows 文件资源管理器的地址栏并回车即可打开：
+          </div>
+          <div className="copy-path" id="manual-folder-path">
+            <code>{manualPath}</code>
+          </div>
+          <div className="folder-sub">
+            如果已经连接了数据文件夹，里面还有一个「打开数据文件夹.bat」，在资源管理器里双击它也能直接打开所在文件夹（仅 Windows）。
+          </div>
+        </Modal>
+      )}
+    </LocalCtx.Provider>
+  );
 }
 
 export function useLocal(): LocalApi {

@@ -7,6 +7,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { ItemSheet } from './components/ItemSheet';
 import { ItemEditor } from './components/ItemEditor';
 import { TimerLayer } from './components/TimerLayer';
+import { TimerCues } from './components/TimerCues';
 import { LocalProvider, useLocal } from './local';
 import { IconChart, IconGear, IconLayers, IconToday } from './components/icons';
 import type { NavKey } from './types';
@@ -151,6 +152,7 @@ function Shell() {
       )}
 
       <TimerLayer suppressed={!!openItem} />
+      <TimerCues />
 
       {toastMsg && <div className="toast">{toastMsg.text}</div>}
     </div>

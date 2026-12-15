@@ -143,7 +143,11 @@ await writeData(d);
 await reload();
 d = await storeNow();
 const focusRec = d.records.filter((r) => r.itemId === 'i6' && r.kind === 'focus' && r.periodKey === TODAY).sort((a, b) => a.ts - b.ts);
-check('到点后计时器被清理', d.timer === null);
+check(
+  '到点达标后不自动返回：连续番茄下照常进入休息并保留计时器',
+  !!d.timer && d.timer.phase === 'break' && d.timer.auto === true && d.timer.chained === true && d.timer.itemId === 'i6',
+  JSON.stringify(d.timer)
+);
 check('到点后写入一段完整专注记录（1500 秒）', focusRec.length === 2 && focusRec[focusRec.length - 1].seconds === 1500, JSON.stringify(focusRec.map((r) => r.seconds)));
 const i6Done = d.records.some((r) => r.kind === 'done' && r.itemId === 'i6' && r.periodKey === TODAY);
 const i6Row = await page.evaluate(() => {
@@ -163,7 +167,7 @@ await page.evaluate(() => document.querySelector('.float-timer')?.click());
 await sleep(450);
 const abandonModal = await page.evaluate(() => document.querySelector('.modal-title')?.textContent || '');
 check('暂停中的计时器可重新打开', abandonModal === '专注中', abandonModal);
-await page.evaluate(() => [...document.querySelectorAll('.modal-foot button')].find((b) => b.textContent.includes('放弃本段'))?.click());
+await page.evaluate(() => [...document.querySelectorAll('.modal-foot button')].find((b) => b.textContent.includes('结束计时'))?.click());
 await sleep(600);
 d = await storeNow();
 const afterAbandonFocus = d.records.filter((r) => r.kind === 'focus' && r.itemId === 'i2');

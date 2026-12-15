@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Modal } from './ui';
 import { IconPause, IconPlay, IconStop } from './icons';
 import { useStore, remainingOf } from '../store';
-import { computeProgress } from '../lib/progress';
-import { fmtClock } from '../lib/date';
+import { computeProgress, periodKeyOf } from '../lib/progress';
+import { dayKey, fmtClock } from '../lib/date';
 import { useNow } from '../lib/useNow';
 import { playChime, notify, vibrate, flashTitle } from '../lib/notify';
 
@@ -44,19 +44,40 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
     if (handled.current === sig) return;
     handled.current = sig;
     if (timer.phase === 'focus') {
-      if (data.settings.sound) playChime();
-      vibrate([180, 90, 180]);
-      if (data.settings.notify) {
-        const item = data.items.find((i) => i.id === timer.itemId);
-        const continuous = timer.auto !== false && data.settings.autoNextPomodoro !== false;
-        notify(
-          '专注结束',
-          continuous
-            ? `${item?.title || '目标'} · 这一段番茄已完成${data.settings.breakMinutes > 0 ? '，休息后自动继续' : '，下一段已自动开始'}`
-            : `${item?.title || '目标'} · 这一段番茄已完成`
-        );
+      const item = data.items.find((i) => i.id === timer.itemId);
+      // 本段到点是否恰好让目标从未达标变为达标：是则交给 TimerCues 播达成音，这里不叠响结束音
+      let willGoal = false;
+      if (item) {
+        const before = computeProgress(item, data.records);
+        if (!before.done) {
+          const ts = Date.now();
+          const trial = {
+            id: '__trial__',
+            ts,
+            date: dayKey(ts),
+            periodKey: periodKeyOf(item, data.records),
+            setId: item.setId || '',
+            itemId: item.id,
+            kind: 'focus' as const,
+            seconds: Math.round(timer.durationSec)
+          };
+          willGoal = computeProgress(item, [...data.records, trial]).done;
+        }
       }
-      flashTitle('⏰ 专注结束');
+      if (!willGoal) {
+        if (data.settings.sound) playChime();
+        vibrate([180, 90, 180]);
+        if (data.settings.notify) {
+          const continuous = timer.auto !== false && data.settings.autoNextPomodoro !== false;
+          notify(
+            '专注结束',
+            continuous
+              ? `${item?.title || '目标'} · 这一段番茄已完成${data.settings.breakMinutes > 0 ? '，休息后自动继续' : '，下一段已自动开始'}`
+              : `${item?.title || '目标'} · 这一段番茄已完成`
+          );
+        }
+        flashTitle('⏰ 专注结束');
+      }
     } else {
       if (data.settings.sound) playChime();
       vibrate([120, 80, 120]);
@@ -67,7 +88,7 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
       flashTitle('☕ 休息结束');
     }
     completeTimer();
-  }, [now, timer, sig, completeTimer, data.settings.sound, data.settings.notify, data.items]);
+  }, [now, timer, sig, completeTimer, data.settings.sound, data.settings.notify, data.settings.breakMinutes, data.items, data.records]);
 
   if (!timer) return null;
   const item = data.items.find((i) => i.id === timer.itemId);
@@ -123,6 +144,8 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
           </button>
           <button
             className="btn btn-ghost btn-icon"
+            title="结束计时"
+            aria-label="结束计时"
             onClick={(e) => {
               e.stopPropagation();
               abandonTimer();
@@ -142,7 +165,7 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
       footer={
         <>
           <button className="btn btn-ghost" onClick={abandonTimer} style={{ marginRight: 'auto' }}>
-            放弃本段
+            结束计时
           </button>
           {timer.phase === 'break' ? (
             <button className="btn btn-primary" onClick={skipBreak}>
@@ -192,24 +215,26 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
           </div>
         </div>
         {continuous && item && (
-          <div className={'timer-cont' + (timer.phase === 'break' ? ' is-break' : '')}>
-            <span className="timer-cont-badge">连续番茄</span>
+          <div
+            className={
+              'timer-cont' + (timer.phase === 'break' ? ' is-break' : '') + (progress?.done ? ' is-done' : '')
+            }
+          >
+            <span className="timer-cont-badge">{progress?.done ? '目标已达标' : '连续番茄'}</span>
             <span>
-              {timer.phase === 'break'
-                ? progress?.done
-                  ? '目标已达标，休息结束后返回'
-                  : '跳过休息也会立即开始下一段，直到目标达标'
-                : progress?.done
-                ? '目标已达标，本段结束后自动返回'
+              {progress?.done
+                ? '计时仍在继续，可随时点「结束计时」'
+                : timer.phase === 'break'
+                ? '跳过休息会直接开始下一段，目标达成会单独提示'
                 : remainText
                 ? `达标前自动衔接 · ${remainText}`
-                : '达标后自动结束并返回'}
+                : '目标达成会单独提示，计时继续，可随时结束'}
             </span>
           </div>
         )}
         <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)', textAlign: 'center', maxWidth: 340 }}>
           {continuous
-            ? '连续番茄进行中：关闭窗口不会中断计时，底部会保留悬浮计时器；点「放弃本段」可随时结束。'
+            ? '连续番茄进行中：关闭窗口不会中断计时，底部会保留悬浮计时器；点「结束计时」可随时结束。'
             : '关闭此窗口不会中断计时，底部会保留悬浮计时器；即使刷新页面也会按真实时间继续。'}
         </div>
       </div>

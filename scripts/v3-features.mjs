@@ -327,7 +327,7 @@ check('计时器字号明显放大（>=40px）', st.clockSize >= 40, `${st.clock
 check('计时面板只有一个暂停按钮', st.buttons.filter((b) => b === '暂停').length === 1, st.buttons.join('|'));
 await page.screenshot({ path: path.join(ROOT, '.shots', 'v3-timer.png') });
 await page.evaluate(() => {
-  [...document.querySelectorAll('.modal button')].find((b) => b.textContent.includes('放弃本段'))?.click();
+  [...document.querySelectorAll('.modal button')].find((b) => b.textContent.includes('结束计时'))?.click();
 });
 await sleep(500);
 

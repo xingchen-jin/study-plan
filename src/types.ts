@@ -92,8 +92,10 @@ export interface Settings {
   glassBlur: number;
   /** 卡片边框强度（0-100）：100 为默认边框，0 隐藏 */
   borderStrength: number;
-  /** 连续番茄：休息结束（或跳过休息）后自动开始下一段，直到目标达标 */
+  /** 连续番茄：休息结束（或跳过休息）后自动开始下一段，持续循环直到手动结束计时 */
   autoNextPomodoro: boolean;
+  /** 「打开数据文件夹」按钮复制的本地路径（浏览器无法取得真实路径，默认建议路径，可手动改） */
+  dataFolderPath: string;
 }
 
 export interface TimerState {
@@ -106,8 +108,10 @@ export interface TimerState {
   accumulated: number;
   /** 当前运行区间起点，暂停时为 null */
   startedAt: number | null;
-  /** 是否属于连续番茄循环（目标达标后自动结束） */
+  /** 是否属于连续番茄循环（一直循环，需手动结束计时） */
   auto?: boolean;
+  /** 是否由连续番茄自动衔接创建（用于延后开始提示音，避免与段结束音/达成音叠响） */
+  chained?: boolean;
 }
 
 export interface AppData {
@@ -135,7 +139,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarOpacity: 84,
   glassBlur: 8,
   borderStrength: 100,
-  autoNextPomodoro: true
+  autoNextPomodoro: true,
+  dataFolderPath: '%USERPROFILE%\\Documents\\StudyPlan'
 };
 
 export const EMPTY_DATA: AppData = {

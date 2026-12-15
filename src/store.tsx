@@ -230,7 +230,8 @@ function migrate(raw: any): AppData {
         durationSec: Math.max(1, num(t.durationSec, DEFAULT_SETTINGS.focusMinutes * 60)),
         accumulated: Math.max(0, num(t.accumulated, 0)),
         startedAt: typeof t.startedAt === 'number' ? t.startedAt : null,
-        auto: t.auto !== false
+        auto: t.auto !== false,
+        chained: t.chained === true
       };
     }
   }
@@ -245,6 +246,10 @@ function migrate(raw: any): AppData {
   settings.glassBlur = Math.max(0, Math.min(24, num(settings.glassBlur, DEFAULT_SETTINGS.glassBlur)));
   settings.borderStrength = Math.max(0, Math.min(100, num(settings.borderStrength, DEFAULT_SETTINGS.borderStrength)));
   settings.autoNextPomodoro = settings.autoNextPomodoro !== false;
+  settings.dataFolderPath =
+    typeof settings.dataFolderPath === 'string' && settings.dataFolderPath.trim()
+      ? settings.dataFolderPath.trim()
+      : DEFAULT_SETTINGS.dataFolderPath;
 
   return {
     version: 3,
@@ -264,21 +269,21 @@ function autoEnabled(t: TimerState, d: AppData): boolean {
 
 /**
  * 休息结束（或跳过休息）后的去向：
- * 连续番茄开启且目标仍未达标 → 自动开始下一段专注；否则结束计时返回。
+ * 连续番茄开启 → 始终自动开始下一段专注，直到用户手动「结束计时」；
+ * 目标是否达标不再决定是否返回（达标时只播放达成提示）。
+ * 连续番茄关闭 → 结束计时返回。
  */
 function afterBreak(d: AppData, t: TimerState): AppData {
   const clean: AppData = { ...d, timer: null };
   const item = d.items.find((i) => i.id === t.itemId);
   if (!item || !autoEnabled(t, d)) return clean;
-  const p = computeProgress(item, clean.records);
-  if (p.done) return clean;
   return { ...clean, timer: nextAutoFocus(item, clean) };
 }
 
 /**
  * 自动衔接的下一段专注：
- * 默认用目标自己的番茄时长或全局专注时长；若剩余目标时长不足一整段，
- * 就把这一段缩短到刚好补足，保证到点即达标并结束返回。
+ * 默认用目标自己的番茄时长或全局专注时长；若目标尚未达标且剩余时长不足一整段，
+ * 就把这一段缩短到刚好补足；达标后按完整番茄时长继续循环。
  */
 function nextAutoFocus(item: PlanItem, d: AppData, startedAt = nowStamp()): TimerState {
   const minutes = item.pomoMinutes > 0 ? item.pomoMinutes : d.settings.focusMinutes;
@@ -295,7 +300,8 @@ function nextAutoFocus(item: PlanItem, d: AppData, startedAt = nowStamp()): Time
     durationSec,
     accumulated: 0,
     startedAt,
-    auto: true
+    auto: true,
+    chained: true
   };
 }
 
@@ -403,7 +409,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ])) || lsGet<AppData>();
       if (cancelled) return;
       let next = migrate(raw);
-      // 恢复计时：若离开期间已结束，先结算这一段；连续番茄开启且目标未达标时自动衔接下一段
+      // 恢复计时：若离开期间已结束，先结算这一段；连续番茄开启时始终自动衔接下一段（与是否达标无关）
       if (next.timer && next.timer.startedAt) {
         const t = next.timer;
         if (elapsedOf(t) >= t.durationSec) {
@@ -426,8 +432,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ],
               timer: null
             });
-            const p = computeProgress(item, settled.records);
-            if (!p.done && autoEnabled(t, settled) && settled.settings.breakMinutes > 0) {
+            if (autoEnabled(t, settled) && settled.settings.breakMinutes > 0) {
               next = {
                 ...settled,
                 timer: {
@@ -437,10 +442,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                   durationSec: Math.max(1, Math.round(settled.settings.breakMinutes * 60)),
                   accumulated: 0,
                   startedAt: nowStamp(),
-                  auto: true
+                  auto: true,
+                  chained: true
                 }
               };
-            } else if (!p.done && autoEnabled(t, settled)) {
+            } else if (autoEnabled(t, settled)) {
               next = { ...settled, timer: nextAutoFocus(item, settled) };
             } else {
               next = settled;
@@ -756,7 +762,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               durationSec: Math.max(1, Math.round(minutes * 60)),
               accumulated: 0,
               startedAt: nowStamp(),
-              auto: d.settings.autoNextPomodoro !== false
+              auto: d.settings.autoNextPomodoro !== false,
+              chained: false
             }
           };
         });
@@ -765,7 +772,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         commit((d) => {
           if (!d.timer || !d.timer.startedAt) return d;
           const acc = elapsedOf(d.timer);
-          return { ...d, timer: { ...d.timer, accumulated: acc, startedAt: null } };
+          return { ...d, timer: { ...d.timer, accumulated: acc, startedAt: null, chained: false } };
         });
       },
       resumeTimer() {
@@ -808,9 +815,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             kind: 'focus',
             seconds: Math.round(t.durationSec)
           });
-          // 这一段结束后是否已经达标：达标就结束连续循环并返回
-          const p = computeProgress(item, withRecord.records);
-          if (p.done || !autoEnabled(t, d)) return withRecord;
+          // 连续番茄开启时：无论是否达标都继续循环（达标不再自动返回，由用户手动结束计时）
+          if (!autoEnabled(t, d)) return withRecord;
           if (d.settings.breakMinutes > 0) {
             return {
               ...withRecord,
@@ -821,7 +827,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 durationSec: Math.max(1, Math.round(d.settings.breakMinutes * 60)),
                 accumulated: 0,
                 startedAt: nowStamp(),
-                auto: true
+                auto: true,
+                chained: true
               }
             };
           }

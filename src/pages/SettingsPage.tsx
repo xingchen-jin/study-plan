@@ -5,7 +5,7 @@ import { Confirm, Modal, Segmented, Toggle } from '../components/ui';
 import { IconDownload, IconUpload, IconBell, IconFolder } from '../components/icons';
 import { ensureNotifyPermission } from '../lib/notify';
 import { dayKey, addDays } from '../lib/date';
-import type { Settings } from '../types';
+import { DEFAULT_SETTINGS, type Settings } from '../types';
 
 function timeLabel(ts: number): string {
   const d = new Date(ts);
@@ -258,6 +258,9 @@ export function SettingsPage() {
                   <button className="btn btn-primary btn-sm" onClick={() => void local.pickFolder()}>
                     <IconFolder size={13} /> 选择数据文件夹
                   </button>
+                  <button className="btn btn-sm" onClick={() => void local.openFolder()}>
+                    <IconFolder size={13} /> 打开数据文件夹
+                  </button>
                 </div>
               </div>
             )}
@@ -290,6 +293,9 @@ export function SettingsPage() {
                 <div className="toolbar">
                   <button className="btn btn-sm btn-primary" onClick={() => void local.saveNow()}>
                     立即保存
+                  </button>
+                  <button className="btn btn-sm" onClick={() => void local.openFolder()}>
+                    <IconFolder size={13} /> 打开数据文件夹
                   </button>
                   <button className="btn btn-sm" onClick={() => void local.pickFolder()}>
                     更换文件夹
@@ -334,6 +340,26 @@ export function SettingsPage() {
                 {local.fs.lastError}
               </div>
             )}
+            <div className="folder-open-row">
+              <label className="folder-open-label" htmlFor="data-folder-path">
+                「打开数据文件夹」按钮复制的路径
+              </label>
+              <input
+                id="data-folder-path"
+                className="input"
+                type="text"
+                value={s.dataFolderPath}
+                placeholder={DEFAULT_SETTINGS.dataFolderPath}
+                spellCheck={false}
+                onChange={(e) => updateSettings({ dataFolderPath: e.target.value })}
+                onBlur={() => {
+                  if (!s.dataFolderPath.trim()) updateSettings({ dataFolderPath: DEFAULT_SETTINGS.dataFolderPath });
+                }}
+              />
+              <div className="folder-sub">
+                浏览器不会把已选文件夹的真实绝对路径交给网页，也无法直接从网页拉起资源管理器：点「打开数据文件夹」会复制上面的路径，粘贴到 Windows 文件资源管理器地址栏回车即可跳转（地址栏支持 %USERPROFILE%）。连接成功后，文件夹里还会自动生成「打开数据文件夹.bat」，双击也能直接打开本目录（仅 Windows）。
+              </div>
+            </div>
             <div className="folder-files">
               <span className="folder-files-title">文件夹里会保存：</span>
               <span>
@@ -350,6 +376,9 @@ export function SettingsPage() {
               </span>
               <span>
                 <code>assets/background.jpg</code> 背景图备份（若设置过背景）
+              </span>
+              <span>
+                <code>打开数据文件夹.bat</code> 双击直接打开本文件夹（仅 Windows）
               </span>
             </div>
           </>
@@ -387,15 +416,17 @@ export function SettingsPage() {
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: '0.8125rem' }}>连续番茄</div>
             <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>
-              休息结束或跳过休息后自动开始下一段专注，直到目标达标才结束返回；关闭后每段结束即停
+              休息结束或跳过休息后自动开始下一段专注，持续循环；目标达成会单独提示但不会自动停止，可随时点「结束计时」；关闭后每段结束即停
             </div>
           </div>
           <Toggle checked={s.autoNextPomodoro} onChange={(v) => updateSettings({ autoNextPomodoro: v })} />
         </div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '0.8125rem' }}>结束提示音</div>
-            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>番茄结束时播放三声轻提示</div>
+            <div style={{ fontSize: '0.8125rem' }}>提示音（开始 / 结束 / 达成）</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>
+              开始计时两个短音、段结束三声轻提示、目标达成四连音连响两遍，均由此开关控制
+            </div>
           </div>
           <Toggle checked={s.sound} onChange={(v) => updateSettings({ sound: v })} />
         </div>

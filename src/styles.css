@@ -2324,3 +2324,49 @@ body::before {
     border-radius: 0.85rem;
   }
 }
+
+/* 连续番茄：目标已达标的高亮（计时继续，等待手动结束） */
+.timer-cont.is-done {
+  background: var(--success-soft);
+}
+
+.timer-cont.is-done .timer-cont-badge,
+.timer-cont-inline.is-done .timer-cont-badge {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+}
+
+.timer-cont-inline.is-done {
+  color: var(--success);
+}
+
+/* 设置页：打开数据文件夹 */
+.folder-open-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  margin-top: 0.62rem;
+  padding-top: 0.62rem;
+  border-top: 1px dashed var(--border);
+}
+
+.folder-open-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.copy-path {
+  margin: 0.62rem 0;
+  padding: 0.62rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  user-select: all;
+  word-break: break-all;
+}
+
+.copy-path code {
+  font-size: 0.78rem;
+  color: var(--text);
+}

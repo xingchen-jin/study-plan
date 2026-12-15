@@ -18,6 +18,7 @@ study-plan/
 ├── index.html                 入口 HTML
 ├── seed.html                  演示数据注入页（开发 / 预览时写入一整套示例数据）
 ├── docs/TECHNICAL.md          本文档
+├── docs/screenshots/          README 使用的界面截图（源文件）
 ├── public/
 │   ├── manifest.webmanifest   PWA manifest
 │   ├── sw.js                  Service Worker
@@ -38,7 +39,7 @@ study-plan/
 │   │   ├── localfs.ts         本地文件夹读写引擎、备份轮转、冲突处理
 │   │   └── background.ts      背景图压缩与 Blob 存取
 │   ├── pages/                 今日 / 计划集 / 统计 / 设置
-│   └── components/            编辑器、目标行、详情面板、计时层、图标、图表、通用 UI
+│   └── components/            编辑器、目标行、详情面板、计时层、提示音调度、图标、图表、通用 UI
 └── scripts/                   自动化验证脚本（见第七节）
 ```
 
@@ -77,25 +78,44 @@ study-plan/
 - 修复缺失 / 类型错误的字段、失效的父子指针与引用不存在目标的记录；
 - 将 v1 挂在集合上的周期 / 截止信息下推到每个目标；`general` 旧的 `ALL` 周期键归入 `G1`；
 - 计时器若指向已删除目标或属于 `due` 则丢弃；
-- 数值设置全部钳制到合法范围并补齐默认值（包括 `cardOpacity / sidebarOpacity / glassBlur / borderStrength / autoNextPomodoro`）。
+- 数值设置全部钳制到合法范围并补齐默认值（包括 `cardOpacity / sidebarOpacity / glassBlur / borderStrength / autoNextPomodoro`）；`dataFolderPath` 为空时回填 `%USERPROFILE%\Documents\StudyPlan`。
 
 初始化时若 IndexedDB 长时间无响应会回退读取 localStorage；迁移结果会写回 IndexedDB 与 localStorage，避免每次打开都重复迁移。
 
 ---
 
-## 三、连续番茄状态机
+## 三、连续番茄与提示音
 
-`TimerState` 字段：`itemId / setId / phase(focus|break) / durationSec / accumulated / startedAt / auto?`。
+### 1. 连续番茄状态机
 
-- **开始**：`startTimer(itemId)` 使用目标 `pomoMinutes` 或全局 `focusMinutes` 创建专注段，并写入 `auto = settings.autoNextPomodoro !== false`。
-- **专注到点**：`completeTimer()` 写入一段 `focus` 记录（秒数取 `durationSec`）；随后用新记录计算进度：
-  - 已达标（含混合模式双条件）或未开启连续番茄 → `timer = null`，结束返回；
-  - 未达标且开启连续番茄：若 `breakMinutes > 0` 进入休息段（`auto: true`）；若 `breakMinutes = 0` 直接创建下一段专注。
-- **休息到点 / 跳过休息**：`afterBreak()` 重新计算进度；未达标且仍处于连续模式则创建下一段专注，否则结束返回。跳过休息不会写入额外记录。
-- **自动衔接的专注时长**：`nextAutoFocus()` 默认取单段番茄时长；若剩余目标时长不足一整段，则缩短为剩余秒数，保证最后一段到点即达标并返回。对于混合模式，若时长达标但任务未完成，则继续按完整番茄时长循环，直到任务也勾选完成。
-- **放弃本段**：`abandonTimer()` 清除计时器；若专注段已满 60 秒，仍按实际秒数补记一条 `focus` 记录。
-- **刷新 / 离线恢复**：初始化若发现计时段已过期，先结算当前段（专注写入按 `durationSec` 的记录）；若连续模式开启且未达标，则按上述规则衔接休息或下一段专注（新段从当前时间开始，不回填离线期间的多次循环）。暂停状态（`startedAt = null`）刷新后保持不动。
-- **UI 表现**：`TimerLayer` 自动弹出大号环形计时弹层并显示「连续番茄」状态与当前还差时长 / 任务；底部悬浮条保留剩余时间与暂停 / 放弃；`ItemSheet` 的计时面板同步显示连续提示。`TimerLayer` 用 `suppressed` 避免在目标详情打开时抢焦点重复弹窗。
+`TimerState` 字段：`itemId / setId / phase(focus|break) / durationSec / accumulated / startedAt / auto? / chained?`。
+
+- **开始**：`startTimer(itemId)` 使用目标 `pomoMinutes` 或全局 `focusMinutes` 创建专注段，写入 `auto = settings.autoNextPomodoro !== false`、`chained: false`。
+- **核心规则**：连续番茄开启时，**目标是否达标不再决定计时是否返回**——一直按「专注 → 休息 → 专注 …」循环，直到用户手动点「结束计时」（`abandonTimer()`）。目标达标只触发一次达成提示，不改变计时状态。
+- **专注到点**：`completeTimer()` 写入一段 `focus` 记录（秒数取 `durationSec`）：
+  - 关闭连续番茄（`auto === false`）→ `timer = null`，一段结束即停；
+  - 连续番茄开启：`breakMinutes > 0` 进入休息段（`auto: true, chained: true`）；`breakMinutes = 0` 直接创建下一段专注（`nextAutoFocus()`，同样 `chained: true`）。
+- **休息到点 / 跳过休息**：`afterBreak()` 在连续番茄开启时始终调用 `nextAutoFocus()` 创建下一段专注；关闭时返回 `timer = null`。跳过休息不写额外记录。
+- **自动衔接的专注时长**：`nextAutoFocus()` 默认取单段番茄时长；仅当目标尚未达且剩余目标时长不足一整段时，缩短为剩余秒数让最后一段到点即达标；达标后按完整番茄时长继续循环。混合模式若时长达标但任务未勾完，`computeProgress().done` 为 false，继续按完整时长循环。
+- **结束计时**：原「放弃本段」统一改名「结束计时」（`abandonTimer()` 行为不变：清除计时器；专注段已满 60 秒则按实际秒数补记一条 `focus` 记录，不足 60 秒不记）。未达标时也随时可用。
+- **刷新 / 离线恢复**：初始化若发现计时段已过期，先结算当前段；随后连续模式开启则按上述规则衔接休息或下一段（含达标后的继续循环），关闭则结束。新段从当前时间开始，不回填离线期间的多轮循环；暂停状态（`startedAt = null`）刷新后保持不动。
+- **达标提示文案**：弹层与详情面板在 `progress.done` 时只显示徽标「目标已达标」+「计时仍在继续，可随时点『结束计时』」；不再出现「本段结束后自动返回 / 休息结束后返回」等旧文案。未达标时显示「达标前自动衔接 · 还差专注 X 分钟 / 任务 N 项」或「目标达成会单独提示，计时继续」。
+
+### 2. 三类提示音与通知调度
+
+`src/lib/notify.ts` 用 WebAudio 合成，不依赖音频文件（全部受 `settings.sound` 控制；系统通知受 `settings.notify` 控制）：
+
+| 提示 | 函数 | 旋律 | 触发时机 |
+| --- | --- | --- | --- |
+| 开始计时 | `playStartCue()` | 两个短促上行音 A5→E6（880→1318Hz，sine，约 0.2s，轻） | 每次开始运行：手动开始、暂停后继续、连续番茄自动衔接的每一段（专注 / 休息开始都响） |
+| 专注 / 休息结束 | `playChime()` | 原有三声柔和上行音（880 / 1108 / 1318Hz，间隔 0.18s） | 段到点结算且未触发达标时 |
+| 目标达成 | `playGoalCue()` | 明亮上行四连音 C6-E6-G6-C7（1047 / 1319 / 1568 / 2093Hz，triangle，连响两遍，尾音更长） | 正在计时的目标从未达标变为达标（含番茄到点、勾完最后一项任务、手动标记完成） |
+
+统一调度在 `src/components/TimerCues.tsx`（挂在 `App.tsx` 的 `Shell` 内），通过对比前后两份 `AppData` 快照触发，首次就绪与刷新恢复不补响：
+
+- **开始音**：`timer` 从无到有、`startedAt` 由 null 变数字，或 `itemId / phase / durationSec` 变化且新段正在运行。若新段由自动衔接创建（`timer.chained === true`），延后约 0.8s 再响（刚触发过达成音则延后 1.5s），避免与段结束音 / 达成音叠在一起；手动开始与暂停后继续立即响（`pauseTimer()` 会把 `chained` 置为 false）。暂停或结束时取消尚未响起的延时开始音。
+- **达成音**：`records` 中该计时目标新增了 `kind === 'done'` 的记录 → 播放达成音、`notify('目标已达成', …, 'study-goal')`（独立 tag，不覆盖计时通知）、`flashTitle('🎯 目标已达成')`。用「新增 done 记录」而非 `computeProgress().done` 判断，可兼容一般模式（达成后立刻进入下一轮，当前进度不再为 done）。
+- **到点恰好达标**：`TimerLayer` 到点结算专注段前先用本段 `focus` 试算 `pBefore / pAfter`；若从未达标变为达标，则跳过 `playChime()` 与「专注结束」通知，交由 `TimerCues` 只播达成音，避免叠响。
 
 ---
 
@@ -127,6 +147,7 @@ study-plan/
 | `backups/backup-YYYYMMDD-HHmmss.json` | 滚动快照（约 10 分钟最多一份） | 最近 8 份 |
 | `backups/daily-YYYY-MM-DD.json` | 每日快照（每天首次保存时生成） | 最近 7 天 |
 | `assets/background.jpg` | 背景图备份 | 1 份 |
+| `打开数据文件夹.bat` | 双击在资源管理器中打开本文件夹（仅 Windows）：内容为 `@echo off` + `start "" "%~dp0"`（ASCII + CRLF） | 1 份 |
 
 常态至少 3 份（主文件 + 上一版 + 当前快照），最多约 17 个 JSON 文件。
 
@@ -139,6 +160,12 @@ study-plan/
 ### 5. 背景图
 
 `background.ts` 将用户选择的 JPG / PNG / WebP 压缩为最长边 2560px 的 JPEG Blob，存入 IndexedDB 的 `bg-image` 键；连接数据文件夹后额外写入 `assets/background.jpg`。新设备连接同一文件夹且本机无背景图时，会自动读取并恢复。
+
+### 6. 打开数据文件夹
+
+- 纯网页无法直接拉起 Windows 资源管理器，`FileSystemDirectoryHandle` 也不暴露真实绝对路径，因此设置页的「打开数据文件夹」按钮（`local.tsx` 的 `openFolder()`）把 `settings.dataFolderPath` 写入剪贴板并 toast「粘贴到文件资源管理器地址栏回车即可打开」；剪贴板 API 不可用或被拒时弹出带可选中路径的降级弹窗（`#manual-folder-path`）。
+- `dataFolderPath` 默认 `%USERPROFILE%\Documents\StudyPlan`，可在设置卡片内编辑（`#data-folder-path`，失焦为空时回填默认），随 JSON 导出 / 导入。
+- `LocalFsEngine.ensureOpenHelper()` 在 `pick()` / `restorePermission()` 成功与 `init()` 恢复已连接时向数据文件夹根目录写入 `打开数据文件夹.bat`（`OPEN_HELPER_FILE` / `OPEN_HELPER_TEXT`）；写入失败静默忽略，不影响连接与自动保存。
 
 ---
 
@@ -215,7 +242,8 @@ node scripts/v2-rules.mjs       # 周期键、达标判定、统计口径等（3
 node scripts/v2-flow.mjs        # 导入导出、主题、计时、响应式回归（30 项）
 node scripts/v3-features.mjs    # 集合完成态、混合模式、计时面板等（42 项）
 node scripts/v4-local-bg.mjs    # 本地文件夹自动保存、备份轮转、背景图等（47 项）
-node scripts/v5-auto-appearance.mjs  # 连续番茄、卡片外观、自适应缩放（38 项）
+node scripts/v5-auto-appearance.mjs  # 连续番茄、卡片外观、自适应缩放（41 项）
+node scripts/v6-checklist1.mjs  # 清单1：连续番茄不返回、三类提示音、打开数据文件夹、README/截图、移动端
 ```
 
 离线与 PWA 验证需先 `npm run build` 并启动 `npm run preview -- --port 4183 --host 127.0.0.1`：
@@ -225,7 +253,7 @@ node scripts/offline.mjs        # 生产构建离线刷新与缓存
 node scripts/pwa-check.mjs      # CDP Page.getInstallabilityErrors 可安装性检查
 ```
 
-`v4-local-bg.mjs` 用 OPFS 目录模拟用户授权文件夹，覆盖防抖 / 立即写入、`prev` 上一版、快照轮转清理、刷新重连、较新文件载入、主文件损坏恢复、背景图压缩与文件夹同步、降级提示等。`v5-auto-appearance.mjs` 覆盖外观滑块 / 预设 / 刷新持久化、四个视口宽度与移动端的字号和布局测量、连续番茄的自动循环 / 缩短末段 / 跳过休息 / 无休息衔接 / 刷新恢复 / 关闭开关等场景。
+`v4-local-bg.mjs` 用 OPFS 目录模拟用户授权文件夹，覆盖防抖 / 立即写入、`prev` 上一版、快照轮转清理、刷新重连、较新文件载入、主文件损坏恢复、背景图压缩与文件夹同步、降级提示等。`v5-auto-appearance.mjs` 覆盖外观滑块 / 预设 / 刷新持久化、四个视口宽度与移动端的字号和布局测量、连续番茄的自动循环 / 缩短末段 / 达标后不返回继续循环 / 跳过休息 / 无休息衔接 / 刷新恢复 / 关闭开关等场景。`v6-checklist1.mjs` 覆盖「计划书 · 清单1」：连续番茄达标后循环与「结束计时」、提示文案、通过包装 `AudioContext` 记录振荡器频率验证三类提示音与触发时机、打开数据文件夹按钮（剪贴板 / 路径持久化 / `打开数据文件夹.bat` 写入）、README 与截图文件检查、390×844 移动端布局与降级说明。
 
 ---
 
@@ -233,5 +261,6 @@ node scripts/pwa-check.mjs      # CDP Page.getInstallabilityErrors 可安装性�
 
 - `npm run build` 输出 `dist/`，可部署到任意静态托管或子目录（相对路径资源）。
 - PWA 安装、Service Worker 与 File System Access API 需要安全上下文（HTTPS 或 localhost）。
-- 桌面 Edge / Chrome 支持完整功能；Firefox / Safari 与移动端支持计划、计时、统计与离线，但不支持写入可见本地文件夹（降级为浏览器内保存 + JSON 导出）。
+- 桌面 Edge / Chrome 支持完整功能；Firefox / Safari 与移动端支持计划、计时、统计与离线，但不支持写入可见本地文件夹（降级为浏览器内保存 + JSON 导出，也没有 `打开数据文件夹.bat`）。
+- 移动端安装（Android Chrome / Edge、iPhone Safari「添加到主屏幕」）必须先部署到 HTTPS 静态托管，步骤与能力差异见 [README 的「方式四」](../README.md#安装)。
 - 本项目为纯前端应用，无远程接口与用户数据上传。
