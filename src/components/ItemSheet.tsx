@@ -102,7 +102,7 @@ export function ItemSheet({
           )}
         </div>
         {chain.length > 0 && (
-          <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 6 }}>
+          <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)', marginTop: 6 }}>
             {chain.map((n) => n.name).join(' / ')}
           </div>
         )}
@@ -115,7 +115,7 @@ export function ItemSheet({
             <span className="timer-live" />
             {active.phase === 'focus' ? '专注中' : '休息中'}
             {!active.startedAt && ' · 已暂停'}
-            <span className="timer-total">本段 {Math.round(active.durationSec / 60)} 分钟</span>
+            <span className="timer-total">本段 {Math.max(1, Math.round(active.durationSec / 60))} 分钟</span>
           </div>
           <div className="timer-clock">{fmtClock(remainingOf(active, now))}</div>
           <div className="timer-track">
@@ -128,6 +128,20 @@ export function ItemSheet({
               }}
             />
           </div>
+          {active.auto !== false && data.settings.autoNextPomodoro !== false && (
+            <div className="timer-cont-inline">
+              <span className="timer-cont-badge">连续番茄</span>
+              <span>
+                {active.phase === 'break'
+                  ? progress.done
+                    ? '目标已达标，休息结束后返回'
+                    : '休息结束或跳过后自动开始下一段'
+                  : progress.done
+                  ? '目标已达标，本段结束后自动返回'
+                  : '达标前自动衔接下一段专注'}
+              </span>
+            </div>
+          )}
           <div className="timer-actions">
             <button
               className="btn btn-primary btn-lg"
@@ -145,7 +159,7 @@ export function ItemSheet({
 
       {item.mode !== 'task' && (
         <div style={{ marginBottom: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-2)', marginBottom: 6 }}>
             <span>累计专注</span>
             <span style={{ fontVariantNumeric: 'tabular-nums' }}>
               {fmtMinutes(progress.focusSec / 60)} / {fmtMinutes(item.targetMinutes)}
@@ -159,7 +173,7 @@ export function ItemSheet({
 
       {item.tasks.length > 0 && (
         <div style={{ marginTop: 4 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-2)', marginBottom: 2 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-2)', marginBottom: 2 }}>
             <span>任务清单</span>
             <span>
               {progress.doneTaskIds.filter((id) => item.tasks.some((t) => t.id === id)).length}/{item.tasks.length}
@@ -204,25 +218,25 @@ export function ItemSheet({
       )}
 
       {item.mode === 'task' && item.tasks.length === 0 && (
-        <div className="hint" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+        <div className="hint" style={{ fontSize: '0.7812rem', color: 'var(--text-3)' }}>
           这个任务模式目标还没有子任务，编辑时添加即可勾选。
         </div>
       )}
 
       {!canTimer && item.mode !== 'task' && (
-        <div className="hint" style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 10 }}>
+        <div className="hint" style={{ fontSize: '0.7188rem', color: 'var(--text-3)', marginTop: 10 }}>
           截止日期类目标不支持计时，只能勾选任务。
         </div>
       )}
 
       {branchDone && (
-        <div className="hint" style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 10 }}>
+        <div className="hint" style={{ fontSize: '0.7188rem', color: 'var(--text-3)', marginTop: 10 }}>
           所属计划集已标记完成，这个目标暂不进入今日提醒；到计划集里点「恢复提醒」就会回来。
         </div>
       )}
 
       {item.scope === 'general' && (
-        <div className="hint" style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 10 }}>
+        <div className="hint" style={{ fontSize: '0.7188rem', color: 'var(--text-3)', marginTop: 10 }}>
           一般模式没有周期，达标一次后会清零重新开始，随时可以再来一轮。
         </div>
       )}

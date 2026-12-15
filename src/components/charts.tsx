@@ -99,7 +99,7 @@ export function DistList({ data, empty }: { data: Bucket[]; empty: string }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {data.map((d) => (
         <div key={d.label} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 118, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.label}>
+          <div style={{ width: 118, fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.label}>
             {d.label}
           </div>
           <div className="progress" style={{ flex: 1, height: 8 }}>
@@ -109,7 +109,7 @@ export function DistList({ data, empty }: { data: Bucket[]; empty: string }) {
             style={{
               width: 104,
               textAlign: 'right',
-              fontSize: 11.5,
+              fontSize: '0.7188rem',
               color: 'var(--text-3)',
               fontVariantNumeric: 'tabular-nums',
               flex: '0 0 auto'

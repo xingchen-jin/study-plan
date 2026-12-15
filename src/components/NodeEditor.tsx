@@ -84,7 +84,7 @@ export function NodeEditor({
       <span className="hint">集合只做分类，可以一直往下嵌套；具体的时间安排写在每个计划目标上。</span>
 
       {data.settings.showCreatedAt && editing && node && (
-        <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 10 }}>
+        <div style={{ fontSize: '0.6875rem', color: 'var(--text-3)', marginTop: 10 }}>
           创建于 {new Date(node.createdAt).toLocaleString('zh-CN')}
         </div>
       )}

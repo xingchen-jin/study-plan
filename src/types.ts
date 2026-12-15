@@ -84,6 +84,16 @@ export interface Settings {
   bgOpacity: number;
   /** 背景图模糊半径（px） */
   bgBlur: number;
+  /** 卡片 / 面板不透明度（20-100）：越小越通透 */
+  cardOpacity: number;
+  /** 侧边栏 / 底部导航不透明度（20-100） */
+  sidebarOpacity: number;
+  /** 卡片与侧边栏的毛玻璃模糊半径（px），0 关闭 */
+  glassBlur: number;
+  /** 卡片边框强度（0-100）：100 为默认边框，0 隐藏 */
+  borderStrength: number;
+  /** 连续番茄：休息结束（或跳过休息）后自动开始下一段，直到目标达标 */
+  autoNextPomodoro: boolean;
 }
 
 export interface TimerState {
@@ -96,6 +106,8 @@ export interface TimerState {
   accumulated: number;
   /** 当前运行区间起点，暂停时为 null */
   startedAt: number | null;
+  /** 是否属于连续番茄循环（目标达标后自动结束） */
+  auto?: boolean;
 }
 
 export interface AppData {
@@ -118,7 +130,12 @@ export const DEFAULT_SETTINGS: Settings = {
   notify: true,
   showCreatedAt: true,
   bgOpacity: 42,
-  bgBlur: 0
+  bgBlur: 0,
+  cardOpacity: 91,
+  sidebarOpacity: 84,
+  glassBlur: 8,
+  borderStrength: 100,
+  autoNextPomodoro: true
 };
 
 export const EMPTY_DATA: AppData = {

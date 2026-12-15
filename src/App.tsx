@@ -20,10 +20,19 @@ const NAV: { key: NavKey; label: string; icon: React.ReactNode }[] = [
 
 function useTheme() {
   const { data } = useStore();
-  const { theme, mode } = data.settings;
+  const { theme, mode, cardOpacity, sidebarOpacity, glassBlur, borderStrength } = data.settings;
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', theme);
+    const clamp = (v: number, min: number, max: number, fallback: number) =>
+      Math.max(min, Math.min(max, Number.isFinite(Number(v)) ? Number(v) : fallback));
+    // 卡片 / 侧边栏外观：通过 CSS 变量驱动，纯 CSS 合成，不重绘组件树
+    root.style.setProperty('--card-alpha', `${clamp(cardOpacity, 20, 100, 91)}%`);
+    root.style.setProperty('--sidebar-alpha', `${clamp(sidebarOpacity, 20, 100, 84)}%`);
+    const gb = clamp(glassBlur, 0, 24, 8);
+    root.style.setProperty('--glass-blur', `${gb}px`);
+    root.style.setProperty('--glass-filter', gb > 0 ? `blur(${gb}px) saturate(1.15)` : 'none');
+    root.style.setProperty('--border-strength', `${clamp(borderStrength, 0, 100, 100)}%`);
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
       const dark = mode === 'dark' || (mode === 'system' && mq.matches);
@@ -37,7 +46,7 @@ function useTheme() {
       mq.addEventListener('change', apply);
       return () => mq.removeEventListener('change', apply);
     }
-  }, [theme, mode]);
+  }, [theme, mode, cardOpacity, sidebarOpacity, glassBlur, borderStrength]);
 }
 
 function Shell() {

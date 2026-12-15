@@ -174,7 +174,7 @@ export function ItemEditor({
         <div className="field">
           <label>任务清单</label>
           {effectiveMode === 'mixed' && (
-            <div className="hint" style={{ fontSize: 11.5, color: 'var(--text-3)', marginBottom: 6 }}>
+            <div className="hint" style={{ fontSize: '0.7188rem', color: 'var(--text-3)', marginBottom: 6 }}>
               混合模式要「时长够 + 任务全勾」才算完成，至少留一条任务。
             </div>
           )}

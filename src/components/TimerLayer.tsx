@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Modal } from './ui';
 import { IconPause, IconPlay, IconStop } from './icons';
 import { useStore, remainingOf } from '../store';
+import { computeProgress } from '../lib/progress';
 import { fmtClock } from '../lib/date';
 import { useNow } from '../lib/useNow';
 import { playChime, notify, vibrate, flashTitle } from '../lib/notify';
@@ -47,13 +48,22 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
       vibrate([180, 90, 180]);
       if (data.settings.notify) {
         const item = data.items.find((i) => i.id === timer.itemId);
-        notify('专注结束', `${item?.title || '目标'} · 这一段番茄已完成`);
+        const continuous = timer.auto !== false && data.settings.autoNextPomodoro !== false;
+        notify(
+          '专注结束',
+          continuous
+            ? `${item?.title || '目标'} · 这一段番茄已完成${data.settings.breakMinutes > 0 ? '，休息后自动继续' : '，下一段已自动开始'}`
+            : `${item?.title || '目标'} · 这一段番茄已完成`
+        );
       }
       flashTitle('⏰ 专注结束');
     } else {
       if (data.settings.sound) playChime();
       vibrate([120, 80, 120]);
-      if (data.settings.notify) notify('休息结束', '准备好开始下一段番茄吧');
+      if (data.settings.notify) {
+        const continuous = timer.auto !== false && data.settings.autoNextPomodoro !== false;
+        notify('休息结束', continuous ? '下一段专注已自动开始' : '准备好开始下一段番茄吧');
+      }
       flashTitle('☕ 休息结束');
     }
     completeTimer();
@@ -64,6 +74,21 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
   const rem = remainingOf(timer, now);
   const ratio = 1 - rem / timer.durationSec;
   const running = !!timer.startedAt;
+  const continuous = timer.auto !== false && data.settings.autoNextPomodoro !== false;
+  const progress = item ? computeProgress(item, data.records) : null;
+  const remainMin = progress ? Math.max(0, Math.ceil((progress.targetSec - progress.focusSec) / 60)) : 0;
+  const taskLeft = item
+    ? item.tasks.length - progress!.doneTaskIds.filter((id) => item.tasks.some((t) => t.id === id)).length
+    : 0;
+  const remainParts: string[] = [];
+  if (item && item.mode !== 'task' && remainMin > 0) remainParts.push(`还差专注 ${remainMin} 分钟`);
+  if (item && item.mode !== 'timer' && taskLeft > 0) remainParts.push(`任务 ${taskLeft} 项`);
+  const remainText =
+    remainParts.length > 0
+      ? remainParts.join('、')
+      : item?.mode === 'mixed' && progress?.timeDone
+      ? '等待勾选任务'
+      : '';
 
   const size = 208;
   const stroke = 10;
@@ -121,7 +146,7 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
           </button>
           {timer.phase === 'break' ? (
             <button className="btn btn-primary" onClick={skipBreak}>
-              跳过休息
+              {continuous ? '跳过休息并继续' : '跳过休息'}
             </button>
           ) : (
             <button className="btn btn-primary" onClick={() => (running ? pauseTimer() : resumeTimer())}>
@@ -155,15 +180,37 @@ export function TimerLayer({ suppressed = false }: { suppressed?: boolean }) {
           </div>
         </div>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 14, fontWeight: 550 }}>{item?.title}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 3 }}>
+          <div style={{ fontSize: '0.875rem', fontWeight: 550 }}>{item?.title}</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-3)', marginTop: 3 }}>
             {timer.phase === 'focus'
-              ? `本段 ${Math.round(timer.durationSec / 60)} 分钟 · 结束后自动进入休息`
-              : `休息 ${Math.round(timer.durationSec / 60)} 分钟`}
+              ? continuous
+                ? `本段 ${Math.max(1, Math.round(timer.durationSec / 60))} 分钟 · 结束后进入休息，再自动开始下一段`
+                : `本段 ${Math.max(1, Math.round(timer.durationSec / 60))} 分钟 · 结束后自动进入休息`
+              : continuous
+              ? `休息 ${Math.max(1, Math.round(timer.durationSec / 60))} 分钟 · 结束后自动开始下一段专注`
+              : `休息 ${Math.max(1, Math.round(timer.durationSec / 60))} 分钟`}
           </div>
         </div>
-        <div style={{ fontSize: 11.5, color: 'var(--text-3)', textAlign: 'center', maxWidth: 320 }}>
-          关闭此窗口不会中断计时，底部会保留悬浮计时器；即使刷新页面也会按真实时间继续。
+        {continuous && item && (
+          <div className={'timer-cont' + (timer.phase === 'break' ? ' is-break' : '')}>
+            <span className="timer-cont-badge">连续番茄</span>
+            <span>
+              {timer.phase === 'break'
+                ? progress?.done
+                  ? '目标已达标，休息结束后返回'
+                  : '跳过休息也会立即开始下一段，直到目标达标'
+                : progress?.done
+                ? '目标已达标，本段结束后自动返回'
+                : remainText
+                ? `达标前自动衔接 · ${remainText}`
+                : '达标后自动结束并返回'}
+            </span>
+          </div>
+        )}
+        <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)', textAlign: 'center', maxWidth: 340 }}>
+          {continuous
+            ? '连续番茄进行中：关闭窗口不会中断计时，底部会保留悬浮计时器；点「放弃本段」可随时结束。'
+            : '关闭此窗口不会中断计时，底部会保留悬浮计时器；即使刷新页面也会按真实时间继续。'}
         </div>
       </div>
       <style>{`@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>

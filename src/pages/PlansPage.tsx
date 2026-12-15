@@ -178,7 +178,7 @@ export function PlansPage({ onOpenItem }: { onOpenItem: (id: string) => void }) 
           {!archived && (
             <span
               title="拖动排序"
-              style={{ cursor: 'grab', color: 'var(--text-3)', fontSize: 13, padding: '0 2px', userSelect: 'none' }}
+              style={{ cursor: 'grab', color: 'var(--text-3)', fontSize: '0.8125rem', padding: '0 2px', userSelect: 'none' }}
             >
               ⠿
             </span>
@@ -300,7 +300,7 @@ export function PlansPage({ onOpenItem }: { onOpenItem: (id: string) => void }) 
                   <span className="dot" style={{ background: 'var(--text-3)' }} /> 已结束
                   <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>{archivedItems.length}</span>
                 </div>
-                <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>改掉截止日期就能恢复</span>
+                <span style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>改掉截止日期就能恢复</span>
               </div>
               {itemList(archivedItems, true)}
             </div>

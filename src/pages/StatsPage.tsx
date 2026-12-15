@@ -128,7 +128,7 @@ export function StatsPage() {
       </div>
 
       <div className="stat-card">
-        <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600, marginBottom: 10 }}>累计</div>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-2)', fontWeight: 600, marginBottom: 10 }}>累计</div>
         <div className="stat-grid">
           <StatCell value={totals.sessions} unit="次" label="完成的目标" />
           <StatCell
@@ -178,7 +178,7 @@ export function StatsPage() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginBottom: 12, fontSize: 12, color: 'var(--text-3)' }}>
+        <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginBottom: 12, fontSize: '0.75rem', color: 'var(--text-3)' }}>
           <span>
             区间完成目标 <b style={{ color: 'var(--text)' }}>{rangeTotals.sessions}</b> 个
           </span>
@@ -199,13 +199,13 @@ export function StatsPage() {
 
       <div className="stat-card">
         <div className="chart-head">
-          <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600 }}>记录明细</div>
-          <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-2)', fontWeight: 600 }}>记录明细</div>
+          <span style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>
             当前区间 {recent.length} 条{recent.length >= 40 ? '（仅显示最近 40 条）' : ''}
           </span>
         </div>
         {recent.length === 0 ? (
-          <div style={{ fontSize: 12.5, color: 'var(--text-3)', padding: '14px 0' }}>这个区间还没有记录</div>
+          <div style={{ fontSize: '0.7812rem', color: 'var(--text-3)', padding: '14px 0' }}>这个区间还没有记录</div>
         ) : (
           <div className="rec-list">
             {recent.map((r) => (
@@ -268,7 +268,7 @@ export function StatsPage() {
               <input className="input" type="date" value={draftEnd} onChange={(e) => setDraftEnd(e.target.value)} />
             </div>
           </div>
-          <div className="hint" style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+          <div className="hint" style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>
             选择后会自动切到「自定义」页签；区间超过两个月时按周聚合展示。
           </div>
         </Modal>

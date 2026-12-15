@@ -30,15 +30,15 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             boxShadow: 'var(--shadow-md)'
           }}
         >
-          <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8, fontFamily: 'var(--font-title)' }}>
+          <div style={{ fontSize: '1rem', fontWeight: 600, marginBottom: 8, fontFamily: 'var(--font-title)' }}>
             页面遇到了一点问题
           </div>
-          <p style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.7, margin: '0 0 6px' }}>
+          <p style={{ fontSize: '0.8125rem', color: 'var(--text-2)', lineHeight: 1.7, margin: '0 0 6px' }}>
             可以先重新加载；如果反复出现，多半是本地数据异常，可导出备份后清空数据再试。
           </p>
           <pre
             style={{
-              fontSize: 11,
+              fontSize: '0.6875rem',
               color: 'var(--text-3)',
               background: 'var(--surface-2)',
               padding: '8px 10px',

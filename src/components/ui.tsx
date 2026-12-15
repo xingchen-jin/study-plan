@@ -73,7 +73,7 @@ export function Confirm({
         </>
       }
     >
-      <p style={{ margin: '2px 0 8px', color: 'var(--text-2)', fontSize: 13.5, lineHeight: 1.65 }}>{desc}</p>
+      <p style={{ margin: '2px 0 8px', color: 'var(--text-2)', fontSize: '0.8438rem', lineHeight: 1.65 }}>{desc}</p>
     </Modal>
   );
 }

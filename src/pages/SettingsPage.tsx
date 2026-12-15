@@ -5,12 +5,20 @@ import { Confirm, Modal, Segmented, Toggle } from '../components/ui';
 import { IconDownload, IconUpload, IconBell, IconFolder } from '../components/icons';
 import { ensureNotifyPermission } from '../lib/notify';
 import { dayKey, addDays } from '../lib/date';
+import type { Settings } from '../types';
 
 function timeLabel(ts: number): string {
   const d = new Date(ts);
   const p = (n: number) => (n < 10 ? '0' + n : '' + n);
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
+
+const CARD_PRESETS: { key: string; label: string; patch: Partial<Settings> }[] = [
+  { key: 'default', label: '默认', patch: { cardOpacity: 91, sidebarOpacity: 84, glassBlur: 8, borderStrength: 100 } },
+  { key: 'clear', label: '通透', patch: { cardOpacity: 72, sidebarOpacity: 62, glassBlur: 4, borderStrength: 70 } },
+  { key: 'frosted', label: '磨砂', patch: { cardOpacity: 80, sidebarOpacity: 72, glassBlur: 18, borderStrength: 85 } },
+  { key: 'solid', label: '纯色', patch: { cardOpacity: 100, sidebarOpacity: 100, glassBlur: 0, borderStrength: 100 } }
+];
 
 const THEMES: { key: 'office' | 'fresh' | 'elegant'; name: string; desc: string; colors: string[] }[] = [
   { key: 'office', name: '灰色办公', desc: '克制、专注', colors: ['#f2f3f5', '#ffffff', '#46617f'] },
@@ -31,7 +39,7 @@ export function SettingsPage() {
   const s = data.settings;
 
   return (
-    <div>
+    <div className="settings-page">
       <div className="page-head">
         <div>
           <h1 className="page-title">设置</h1>
@@ -39,8 +47,9 @@ export function SettingsPage() {
         </div>
       </div>
 
+      <div className="settings-grid">
       <div className="stat-card">
-        <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600, marginBottom: 12 }}>外观主题</div>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-2)', fontWeight: 600, marginBottom: 12 }}>外观主题</div>
         <div className="theme-grid">
           {THEMES.map((t) => (
             <button
@@ -61,8 +70,8 @@ export function SettingsPage() {
         <div className="divider" />
         <div className="set-row" style={{ borderBottom: 'none' }}>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13 }}>明暗模式</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>跟随系统会随设备自动切换</div>
+            <div style={{ fontSize: '0.8125rem' }}>明暗模式</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>跟随系统会随设备自动切换</div>
           </div>
           <Segmented
             value={s.mode}
@@ -77,7 +86,7 @@ export function SettingsPage() {
       </div>
 
       <div className="stat-card" id="bg-card">
-        <div className="sec-kicker">自定义背景</div>
+        <div className="sec-kicker">背景与卡片外观</div>
         <div className="bg-row">
           <div className={'bg-preview' + (local.hasBg ? ' has' : '')}>
             {local.hasBg && local.bgUrl ? <img src={local.bgUrl} alt="背景预览" /> : <span>默认背景</span>}
@@ -143,6 +152,86 @@ export function SettingsPage() {
             />
             <b>{s.bgBlur}px</b>
           </div>
+          <div className="slider-hint">只模糊背景图本身，不影响文字和卡片。</div>
+
+          <div className="appearance-sub">
+            <span>卡片与导航</span>
+            <div className="preset-row" role="group" aria-label="卡片外观预设">
+              {CARD_PRESETS.map((p) => {
+                const on =
+                  s.cardOpacity === p.patch.cardOpacity &&
+                  s.sidebarOpacity === p.patch.sidebarOpacity &&
+                  s.glassBlur === p.patch.glassBlur &&
+                  s.borderStrength === p.patch.borderStrength;
+                return (
+                  <button
+                    key={p.key}
+                    className={'preset-btn' + (on ? ' on' : '')}
+                    data-preset={p.key}
+                    onClick={() => updateSettings(p.patch)}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="slider-row">
+            <label htmlFor="card-opacity">卡片不透明度</label>
+            <input
+              id="card-opacity"
+              type="range"
+              min={20}
+              max={100}
+              step={1}
+              value={s.cardOpacity}
+              onChange={(e) => updateSettings({ cardOpacity: Number(e.target.value) })}
+            />
+            <b>{s.cardOpacity}%</b>
+          </div>
+          <div className="slider-hint">控制卡片、目标行与面板的底色不透明度，越小越通透；100% 完全不透明。</div>
+          <div className="slider-row">
+            <label htmlFor="sidebar-opacity">侧边栏不透明度</label>
+            <input
+              id="sidebar-opacity"
+              type="range"
+              min={20}
+              max={100}
+              step={1}
+              value={s.sidebarOpacity}
+              onChange={(e) => updateSettings({ sidebarOpacity: Number(e.target.value) })}
+            />
+            <b>{s.sidebarOpacity}%</b>
+          </div>
+          <div className="slider-hint">控制左侧导航栏（移动端底部导航）的底色不透明度。</div>
+          <div className="slider-row">
+            <label htmlFor="glass-blur">毛玻璃模糊</label>
+            <input
+              id="glass-blur"
+              type="range"
+              min={0}
+              max={24}
+              step={1}
+              value={s.glassBlur}
+              onChange={(e) => updateSettings({ glassBlur: Number(e.target.value) })}
+            />
+            <b>{s.glassBlur}px</b>
+          </div>
+          <div className="slider-hint">同时作用于卡片与侧边栏的毛玻璃效果；0px 关闭，低性能设备更流畅。</div>
+          <div className="slider-row">
+            <label htmlFor="border-strength">边框强度</label>
+            <input
+              id="border-strength"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={s.borderStrength}
+              onChange={(e) => updateSettings({ borderStrength: Number(e.target.value) })}
+            />
+            <b>{s.borderStrength}%</b>
+          </div>
+          <div className="slider-hint">控制卡片、目标行与面板的描边明显程度；0% 隐藏描边，100% 为默认。</div>
         </div>
       </div>
 
@@ -163,7 +252,7 @@ export function SettingsPage() {
                   选择一个本机文件夹，之后每次修改都会自动写入 JSON 文件，刷新页面、清理浏览器数据都不怕。
                 </div>
                 <div className="folder-path">
-                  建议默认路径：<code>文档\StudyPlan</code>（Windows 即 <code>C:\Users\&lt;用户名&gt;\Documents\StudyPlan</code>）
+                  建议默认路径：<code>%USERPROFILE%\Documents\StudyPlan</code>（即 <code>C:\Users\&lt;用户名&gt;\Documents\StudyPlan</code>）；macOS / Linux 可选 <code>~/Documents/StudyPlan</code>
                 </div>
                 <div className="toolbar">
                   <button className="btn btn-primary btn-sm" onClick={() => void local.pickFolder()}>
@@ -268,7 +357,7 @@ export function SettingsPage() {
       </div>
 
       <div className="stat-card">
-        <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600, marginBottom: 6 }}>番茄钟</div>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-2)', fontWeight: 600, marginBottom: 6 }}>番茄钟</div>
         <div className="row" style={{ marginTop: 10 }}>
           <div className="field">
             <label>默认专注时长（分钟）</label>
@@ -291,20 +380,29 @@ export function SettingsPage() {
               value={s.breakMinutes}
               onChange={(e) => updateSettings({ breakMinutes: Math.max(0, Number(e.target.value) || 0) })}
             />
-            <span className="hint">填 0 表示不自动休息</span>
+            <span className="hint">填 0 表示不休息；连续番茄会直接进入下一段</span>
           </div>
         </div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13 }}>结束提示音</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>番茄结束时播放三声轻提示</div>
+            <div style={{ fontSize: '0.8125rem' }}>连续番茄</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>
+              休息结束或跳过休息后自动开始下一段专注，直到目标达标才结束返回；关闭后每段结束即停
+            </div>
+          </div>
+          <Toggle checked={s.autoNextPomodoro} onChange={(v) => updateSettings({ autoNextPomodoro: v })} />
+        </div>
+        <div className="set-row">
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: '0.8125rem' }}>结束提示音</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>番茄结束时播放三声轻提示</div>
           </div>
           <Toggle checked={s.sound} onChange={(v) => updateSettings({ sound: v })} />
         </div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13 }}>系统通知</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>切到其他标签页时也能收到提醒</div>
+            <div style={{ fontSize: '0.8125rem' }}>系统通知</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>切到其他标签页时也能收到提醒</div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <button
@@ -322,19 +420,19 @@ export function SettingsPage() {
         </div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13 }}>显示创建时间</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>在详情里以一行小字显示</div>
+            <div style={{ fontSize: '0.8125rem' }}>显示创建时间</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>在详情里以一行小字显示</div>
           </div>
           <Toggle checked={s.showCreatedAt} onChange={(v) => updateSettings({ showCreatedAt: v })} />
         </div>
       </div>
 
       <div className="stat-card">
-        <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600, marginBottom: 4 }}>学习记录</div>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-2)', fontWeight: 600, marginBottom: 4 }}>学习记录</div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13 }}>批量清理记录</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>按日期区间删除，统计会同步变化</div>
+            <div style={{ fontSize: '0.8125rem' }}>批量清理记录</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>按日期区间删除，统计会同步变化</div>
           </div>
           <button className="btn btn-sm" onClick={() => setCleanOpen(true)}>
             选择区间
@@ -342,8 +440,8 @@ export function SettingsPage() {
         </div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13 }}>清空全部记录</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>只删记录，计划集与目标保留（进度会归零）</div>
+            <div style={{ fontSize: '0.8125rem' }}>清空全部记录</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>只删记录，计划集与目标保留（进度会归零）</div>
           </div>
           <button
             className="btn btn-sm btn-danger"
@@ -365,11 +463,11 @@ export function SettingsPage() {
       </div>
 
       <div className="stat-card">
-        <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600, marginBottom: 4 }}>数据备份</div>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-2)', fontWeight: 600, marginBottom: 4 }}>数据备份</div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13 }}>导出 JSON</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>包含全部计划集、目标、记录与设置</div>
+            <div style={{ fontSize: '0.8125rem' }}>导出 JSON</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>包含全部计划集、目标、记录与设置</div>
           </div>
           <button className="btn btn-sm" onClick={exportJSON}>
             <IconDownload size={13} /> 导出
@@ -377,8 +475,8 @@ export function SettingsPage() {
         </div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13 }}>从 JSON 恢复</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>会覆盖当前全部数据，请先导出备份</div>
+            <div style={{ fontSize: '0.8125rem' }}>从 JSON 恢复</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>会覆盖当前全部数据，请先导出备份</div>
           </div>
           <button className="btn btn-sm" onClick={() => fileRef.current?.click()}>
             <IconUpload size={13} /> 导入
@@ -401,8 +499,8 @@ export function SettingsPage() {
         </div>
         <div className="set-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13, color: 'var(--danger)' }}>恢复出厂</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>删除全部计划与记录，仅保留外观设置</div>
+            <div style={{ fontSize: '0.8125rem', color: 'var(--danger)' }}>恢复出厂</div>
+            <div style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>删除全部计划与记录，仅保留外观设置</div>
           </div>
           <button
             className="btn btn-sm btn-danger"
@@ -423,10 +521,14 @@ export function SettingsPage() {
         </div>
       </div>
 
-      <div style={{ fontSize: 11.5, color: 'var(--text-3)', textAlign: 'center', padding: '8px 0 4px', lineHeight: 1.9 }}>
+      <div
+        className="settings-foot"
+        style={{ fontSize: '0.7188rem', color: 'var(--text-3)', textAlign: 'center', padding: '8px 0 4px', lineHeight: 1.9 }}
+      >
         学习计划 · 本地优先 · 可安装到主屏离线使用
         <br />
         数据先保存在浏览器 IndexedDB 中；连接本地数据文件夹后会自动同步写入 JSON，清理浏览器数据前建议保留数据文件夹或导出备份。
+      </div>
       </div>
 
       {cleanOpen && (

@@ -93,8 +93,8 @@ export function TodayPage({
         return (
           <div key={node ? node.id : 'root'} style={{ marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 7 }}>
-              <span style={{ fontSize: 13 }}>{node ? node.icon : '📌'}</span>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-2)' }}>
+              <span style={{ fontSize: '0.8125rem' }}>{node ? node.icon : '📌'}</span>
+              <span style={{ fontSize: '0.7812rem', fontWeight: 600, color: 'var(--text-2)' }}>
                 {node ? node.name : '未归类'}
               </span>
               {left !== null && (
@@ -132,7 +132,7 @@ export function TodayPage({
             <div className="hero-stat">
               <b>
                 {hero.done}
-                <span style={{ fontSize: 13, color: 'var(--text-3)' }}>/{hero.total}</span>
+                <span style={{ fontSize: '0.8125rem', color: 'var(--text-3)' }}>/{hero.total}</span>
               </b>
               <span>目标完成</span>
             </div>
@@ -195,7 +195,7 @@ export function TodayPage({
               <span className="dot" /> 每日
               <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>{groups.daily.length}</span>
             </div>
-            <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>0 点自动重置</span>
+            <span style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>0 点自动重置</span>
           </div>
           {renderGroups(groups.daily)}
         </div>
@@ -208,7 +208,7 @@ export function TodayPage({
               <span className="dot" style={{ background: 'var(--success)' }} /> 本周
               <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>{groups.weekly.length}</span>
             </div>
-            <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{fmtShort(weekKey(today))} 起</span>
+            <span style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>{fmtShort(weekKey(today))} 起</span>
           </div>
           {renderGroups(groups.weekly)}
         </div>
@@ -233,7 +233,7 @@ export function TodayPage({
               <span className="dot" style={{ background: 'var(--text-3)' }} /> 随时可做
               <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>{groups.general.length}</span>
             </div>
-            <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>不设周期，可反复完成</span>
+            <span style={{ fontSize: '0.7188rem', color: 'var(--text-3)' }}>不设周期，可反复完成</span>
           </div>
           {renderGroups(groups.general)}
         </div>
