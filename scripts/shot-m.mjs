@@ -1,0 +1,31 @@
+import puppeteer from 'puppeteer-core';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const browser = await puppeteer.launch({
+  executablePath: CHROME, headless: 'new',
+  userDataDir: path.join(ROOT, '.shotm-' + Date.now()),
+  args: ['--no-first-run', '--disable-gpu', '--hide-scrollbars']
+});
+const page = await browser.newPage();
+await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+await page.goto('http://localhost:5183/seed.html', { waitUntil: 'networkidle2' });
+await sleep(900);
+await page.goto('http://localhost:5183/#/today', { waitUntil: 'networkidle2' });
+await page.reload({ waitUntil: 'networkidle2' });
+await sleep(1000);
+await page.evaluate(() => {
+  const row = [...document.querySelectorAll('.item-row')].find((e) => e.textContent.includes('听力精听'));
+  row?.querySelector('.item-main')?.click();
+});
+await sleep(600);
+await page.screenshot({ path: path.join(ROOT, '.shots', 'v3-m-sheet.png') });
+await page.evaluate(() => {
+  [...document.querySelectorAll('.modal button')].find((b) => b.textContent.includes('开始番茄'))?.click();
+});
+await sleep(1200);
+await page.screenshot({ path: path.join(ROOT, '.shots', 'v3-m-timer.png') });
+console.log('done', await page.evaluate(() => ({ modals: document.querySelectorAll('.modal').length, clock: document.querySelector('.timer-clock')?.textContent })));
+await browser.close();

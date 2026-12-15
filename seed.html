@@ -1,0 +1,122 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>seed</title>
+  </head>
+  <body style="font-family: sans-serif; padding: 24px">
+    <pre id="out">seeding…</pre>
+    <script>
+      const pad = (n) => (n < 10 ? '0' + n : '' + n);
+      const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const addDays = (d, n) => {
+        const r = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        r.setDate(r.getDate() + n);
+        return r;
+      };
+      const mondayOf = (d) => {
+        const s = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        return addDays(s, -((s.getDay() + 6) % 7));
+      };
+      const now = new Date();
+      const today = dayKey(now);
+      const wk = dayKey(mondayOf(now));
+      const id = (p) => p + Math.random().toString(36).slice(2, 9);
+      const ts = (offsetDays, hour, min) => {
+        const d = addDays(now, offsetDays);
+        d.setHours(hour, min || 0, 0, 0);
+        return d.getTime();
+      };
+      const rec = (date, periodKey, setId, itemId, kind, extra) => ({
+        id: id('r'),
+        ts: new Date(date + 'T12:00:00').getTime(),
+        date,
+        periodKey,
+        setId,
+        itemId,
+        kind,
+        ...extra
+      });
+
+      // 集合只做分类：不再有 kind / period / dueDate
+      const nodes = [
+        { id: 'f1', parentId: null, name: '专业课', color: '#4a6fa5', icon: '📚', createdAt: ts(-40, 9) },
+        { id: 's2', parentId: 'f1', name: '数据结构', color: '#8a7fb5', icon: '💻', createdAt: ts(-28, 9) },
+        { id: 's3', parentId: 'f1', name: '期末复习', color: '#c08552', icon: '📝', createdAt: ts(-20, 9) },
+        { id: 's1', parentId: null, name: '每日英语', color: '#3d9b78', icon: '🗣️', createdAt: ts(-30, 9) },
+        { id: 'f2', parentId: null, name: '通识', color: '#7a7f86', icon: '🧠', createdAt: ts(-15, 9) },
+        { id: 's4', parentId: 'f2', name: '长期积累', color: '#5f8fa8', icon: '🌱', createdAt: ts(-12, 9) },
+        // 已完成的集合：卡片置灰、其下目标不再出现在今日页
+        { id: 's5', parentId: null, name: '上学期 · 已结课', color: '#6b7f5b', icon: '✅', createdAt: ts(-90, 9), doneAt: ts(-3, 20) }
+      ];
+
+      const t = (n) => ({ id: id('t'), title: n });
+      const tasksA = [t('背单词 50 个'), t('精读一篇外刊'), t('整理生词本')];
+      const tasksB = [t('第 3 章习题 1-5'), t('第 4 章习题 1-5'), t('错题回顾'), t('总结复杂度'), t('手写一遍快排')];
+      const tasksC = [t('整理线性表笔记'), t('复习树与二叉树'), t('过一遍图论'), t('做一套真题')];
+      const tasksD = [t('复盘昨天的错题'), t('整理成一页纸')];
+
+      // 时间维度挂在每个计划元上
+      const items = [
+        { id: 'i1', setId: 's1', title: '背单词 + 精读一篇', content: '单词 50 个（含复习）\n精读一篇 The Economist，摘 5 个表达', scope: 'daily', dueDate: null, mode: 'mixed', targetMinutes: 60, pomoMinutes: 0, tasks: tasksA, order: 0, createdAt: ts(-30, 10) },
+        { id: 'i2', setId: 's1', title: '听力精听 30 分钟', content: 'BBC 6 Minute English，跟读两遍', scope: 'daily', dueDate: null, mode: 'timer', targetMinutes: 30, pomoMinutes: 15, tasks: [], order: 1, createdAt: ts(-30, 10) },
+        { id: 'i3', setId: 's2', title: '本周刷题 5 道', content: 'LeetCode 链表 / 二叉树', scope: 'weekly', dueDate: null, mode: 'task', targetMinutes: 25, pomoMinutes: 0, tasks: tasksB, order: 0, createdAt: ts(-25, 10) },
+        { id: 'i4', setId: 's3', title: '数据结构期末冲刺', content: '按章节过一遍，重点看树与图', scope: 'due', dueDate: dayKey(addDays(now, 12)), mode: 'task', targetMinutes: 25, pomoMinutes: 0, tasks: tasksC, order: 0, createdAt: ts(-18, 10) },
+        { id: 'i5', setId: 's4', title: '错题本复盘', content: '每天挑三道错题，写清错因', scope: 'general', dueDate: null, mode: 'task', targetMinutes: 25, pomoMinutes: 0, tasks: tasksD, order: 0, createdAt: ts(-12, 10) },
+        { id: 'i6', setId: null, title: '读书 20 页', content: '放在根层的目标，随手就能记', scope: 'daily', dueDate: null, mode: 'timer', targetMinutes: 20, pomoMinutes: 0, tasks: [], order: 0, createdAt: ts(-6, 10) },
+        { id: 'i7', setId: 's5', title: '高数上册总复习', content: '结课后就留在这里，不再每天提醒', scope: 'daily', dueDate: null, mode: 'task', targetMinutes: 25, pomoMinutes: 0, tasks: [t('过一遍错题')], order: 0, createdAt: ts(-88, 10) }
+      ];
+
+      const records = [];
+      // 今天
+      records.push(rec(today, today, 's1', 'i1', 'focus', { seconds: 1500 }));
+      records.push(rec(today, today, 's1', 'i1', 'task', { taskId: tasksA[0].id }));
+      records.push(rec(today, today, 's1', 'i2', 'focus', { seconds: 1800 }));
+      records.push(rec(today, wk, 's2', 'i3', 'task', { taskId: tasksB[0].id }));
+      records.push(rec(today, wk, 's2', 'i3', 'task', { taskId: tasksB[1].id }));
+      records.push(rec(today, today, '', 'i6', 'focus', { seconds: 600 }));
+      records.push(rec(today, today, 's5', 'i7', 'task', { taskId: 'x' }));
+
+      // 一般模式：昨天完成过一整轮（G1），今天进入 G2
+      const yday = dayKey(addDays(now, -1));
+      records.push(rec(yday, 'G1', 's4', 'i5', 'task', { taskId: tasksD[0].id }));
+      records.push(rec(yday, 'G1', 's4', 'i5', 'task', { taskId: tasksD[1].id }));
+      records.push(rec(today, 'G2', 's4', 'i5', 'task', { taskId: tasksD[0].id }));
+
+      // 过去 6 天，制造趋势
+      for (let i = 1; i <= 6; i++) {
+        const d = dayKey(addDays(now, -i));
+        const w = dayKey(mondayOf(addDays(now, -i)));
+        const n = ((i * 7) % 4) + 1;
+        for (let k = 0; k < n; k++) records.push(rec(d, d, 's1', 'i2', 'focus', { seconds: 1500 }));
+        if (i % 2 === 0) records.push(rec(d, d, 's1', 'i2', 'done', {}));
+        if (i <= 3) records.push(rec(d, w, 's2', 'i3', 'task', { taskId: tasksB[i % 5].id }));
+      }
+
+      const data = {
+        version: 2,
+        nodes,
+        items,
+        records,
+        settings: { theme: 'office', mode: 'light', focusMinutes: 25, breakMinutes: 5, sound: true, notify: true, showCreatedAt: true },
+        timer: null
+      };
+
+      const req = indexedDB.open('study-plan-db', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(data, 'app-data');
+        tx.oncomplete = () => {
+          localStorage.setItem('app-data', JSON.stringify(data));
+          document.getElementById('out').textContent =
+            'seeded: ' + nodes.length + ' collections, ' + items.length + ' items, ' + records.length + ' records';
+        };
+      };
+    </script>
+  </body>
+</html>

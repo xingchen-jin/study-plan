@@ -1,0 +1,145 @@
+import { useEffect, useState } from 'react';
+import { useStore, StoreProvider } from './store';
+import { TodayPage } from './pages/TodayPage';
+import { PlansPage } from './pages/PlansPage';
+import { StatsPage } from './pages/StatsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { ItemSheet } from './components/ItemSheet';
+import { ItemEditor } from './components/ItemEditor';
+import { TimerLayer } from './components/TimerLayer';
+import { IconChart, IconGear, IconLayers, IconToday } from './components/icons';
+import type { NavKey } from './types';
+
+const NAV: { key: NavKey; label: string; icon: React.ReactNode }[] = [
+  { key: 'today', label: '今日', icon: <IconToday size={17} /> },
+  { key: 'plans', label: '计划集', icon: <IconLayers size={17} /> },
+  { key: 'stats', label: '统计', icon: <IconChart size={17} /> },
+  { key: 'settings', label: '设置', icon: <IconGear size={17} /> }
+];
+
+function useTheme() {
+  const { data } = useStore();
+  const { theme, mode } = data.settings;
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', theme);
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = mode === 'dark' || (mode === 'system' && mq.matches);
+      root.setAttribute('data-mode', dark ? 'dark' : 'light');
+      const meta = document.querySelector('meta[name="theme-color"]');
+      const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+      if (meta && bg) meta.setAttribute('content', bg);
+    };
+    apply();
+    if (mode === 'system') {
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+  }, [theme, mode]);
+}
+
+function Shell() {
+  const { data, ready, toastMsg } = useStore();
+  const [nav, setNav] = useState<NavKey>(() => {
+    const h = location.hash.replace('#/', '');
+    return (['today', 'plans', 'stats', 'settings'].includes(h) ? h : 'today') as NavKey;
+  });
+  const [openItemId, setOpenItemId] = useState<string | null>(null);
+  const [editingItem, setEditingItem] = useState<string | null>(null);
+  useTheme();
+
+  useEffect(() => {
+    if (location.hash !== '#/' + nav) history.replaceState(null, '', '#/' + nav);
+  }, [nav]);
+
+  // 支持浏览器前进/后退与手改 hash
+  useEffect(() => {
+    const onHash = () => {
+      const h = location.hash.replace('#/', '');
+      if (['today', 'plans', 'stats', 'settings'].includes(h)) setNav(h as NavKey);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  const openItem = data.items.find((i) => i.id === openItemId);
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">学</div>
+          <div>
+            <div className="brand-name">学习计划</div>
+            <div className="brand-sub">STUDY PLANNER</div>
+          </div>
+        </div>
+        <nav className="nav">
+          {NAV.map((n) => (
+            <button
+              key={n.key}
+              className={'nav-item' + (nav === n.key ? ' active' : '')}
+              onClick={() => setNav(n.key)}
+            >
+              <span className="ico">{n.icon}</span>
+              {n.label}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <span>本地存储 · 共 {data.items.length} 个目标</span>
+          <span>可安装到主屏离线使用</span>
+        </div>
+      </aside>
+
+      <main className="main">
+        <div className="main-inner">
+          {!ready ? null : (
+            <>
+              {nav === 'today' && <TodayPage onOpenItem={setOpenItemId} goPlans={() => setNav('plans')} />}
+              {nav === 'plans' && <PlansPage onOpenItem={setOpenItemId} />}
+              {nav === 'stats' && <StatsPage />}
+              {nav === 'settings' && <SettingsPage />}
+            </>
+          )}
+        </div>
+      </main>
+
+      <nav className="tabbar">
+        {NAV.map((n) => (
+          <button key={n.key} className={'tab' + (nav === n.key ? ' active' : '')} onClick={() => setNav(n.key)}>
+            {n.icon}
+            {n.label}
+          </button>
+        ))}
+      </nav>
+
+      {openItem && (
+        <ItemSheet itemId={openItem.id} onClose={() => setOpenItemId(null)} onEdit={() => setEditingItem(openItem.id)} />
+      )}
+      {editingItem && openItem && (
+        <ItemEditor
+          setId={openItem.setId}
+          itemId={editingItem}
+          onClose={() => {
+            setEditingItem(null);
+            setOpenItemId(null);
+          }}
+        />
+      )}
+
+      <TimerLayer suppressed={!!openItem} />
+
+      {toastMsg && <div className="toast">{toastMsg.text}</div>}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
+  );
+}
