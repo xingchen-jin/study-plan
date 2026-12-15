@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from './store';
 import type { AppData } from './types';
-import { LocalFsEngine, type FsSnapshot } from './lib/localfs';
+import { LocalFsEngine, type FsSnapshot, type FolderChoice, type FolderDataInfo } from './lib/localfs';
 import { DEFAULT_SETTINGS } from './types';
 import { Modal } from './components/ui';
 import {
@@ -36,6 +36,18 @@ function isUrgentChange(prev: AppData, next: AppData): boolean {
   return false;
 }
 
+function fmtDateTime(ts: number): string {
+  if (!ts) return '未知时间';
+  const d = new Date(ts);
+  const p = (n: number) => (n < 10 ? '0' + n : '' + n);
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function statsText(c: { nodes: number; items: number; records: number }): string {
+  if (c.nodes + c.items + c.records === 0) return '暂无数据';
+  return `${c.nodes} 个集合 · ${c.items} 个目标 · ${c.records} 条记录`;
+}
+
 interface LocalApi {
   fs: FsSnapshot;
   /** 背景图的 object URL（未设置时为 null） */
@@ -60,15 +72,31 @@ export function LocalProvider({ children }: { children: React.ReactNode }) {
   storeRef.current = store;
   const { data, ready } = store;
 
+  // 首次连接已有数据的文件夹时：询问是否用文件夹数据覆盖当前浏览器数据
+  const [folderPrompt, setFolderPrompt] = useState<FolderDataInfo | null>(null);
+  const folderPromptResolveRef = useRef<((choice: FolderChoice) => void) | null>(null);
+
   const engineRef = useRef<LocalFsEngine | null>(null);
   if (!engineRef.current) {
     engineRef.current = new LocalFsEngine({
       getLocal: () => storeRef.current.data,
       applyExternal: (raw) => storeRef.current.applyExternalData(raw),
-      notify: (msg) => storeRef.current.toast(msg)
+      notify: (msg) => storeRef.current.toast(msg),
+      confirmUseFolder: (info) =>
+        new Promise<FolderChoice>((resolve) => {
+          folderPromptResolveRef.current = resolve;
+          setFolderPrompt(info);
+        })
     });
   }
   const engine = engineRef.current;
+
+  const answerFolderPrompt = useCallback((choice: FolderChoice) => {
+    setFolderPrompt(null);
+    const resolve = folderPromptResolveRef.current;
+    folderPromptResolveRef.current = null;
+    resolve?.(choice);
+  }, []);
 
   const [fs, setFs] = useState<FsSnapshot>(() => engine.snapshot());
 
@@ -217,9 +245,10 @@ export function LocalProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const ok = await engine.pick();
+    const notice = engine.takeNotice();
     const snap = engine.snapshot();
     if (ok) {
-      storeRef.current.toast(`已连接数据文件夹「${snap.folderName}」，后续修改会自动保存`);
+      storeRef.current.toast(notice || `已连接数据文件夹「${snap.folderName}」，后续修改会自动保存`);
     } else if (snap.lastError) {
       storeRef.current.toast(snap.lastError);
     }
@@ -329,6 +358,52 @@ export function LocalProvider({ children }: { children: React.ReactNode }) {
           </div>
           <div className="folder-sub">
             如果已经连接了数据文件夹，里面还有一个「打开数据文件夹.bat」，在资源管理器里双击它也能直接打开所在文件夹（仅 Windows）。
+          </div>
+        </Modal>
+      )}
+      {folderPrompt && (
+        <Modal
+          title="数据文件夹里已有数据"
+          onClose={() => answerFolderPrompt('cancel')}
+          footer={
+            <>
+              <button className="btn btn-ghost" onClick={() => answerFolderPrompt('cancel')}>
+                取消连接
+              </button>
+              <button className="btn" onClick={() => answerFolderPrompt('local')}>
+                否，保留当前数据
+              </button>
+              <button className="btn btn-primary" onClick={() => answerFolderPrompt('folder')}>
+                是，使用文件夹数据
+              </button>
+            </>
+          }
+        >
+          <div className="folder-note">
+            你选择的文件夹「<b>{folderPrompt.folderName}</b>」里已经有学习计划数据。是否用文件夹里的数据覆盖当前浏览器里的数据？
+          </div>
+          <div className="folder-choice" id="folder-data-choice">
+            <div className="folder-choice-card">
+              <div className="folder-choice-kicker">数据文件夹</div>
+              <div className="folder-choice-time">更新于 {fmtDateTime(folderPrompt.folderUpdatedAt)}</div>
+              <div className="folder-choice-stats">{statsText(folderPrompt.folderCounts)}</div>
+            </div>
+            <div className="folder-choice-card">
+              <div className="folder-choice-kicker">当前浏览器</div>
+              <div className="folder-choice-time">
+                {folderPrompt.localUpdatedAt ? `更新于 ${fmtDateTime(folderPrompt.localUpdatedAt)}` : '暂无保存时间'}
+              </div>
+              <div className="folder-choice-stats">{statsText(folderPrompt.localCounts)}</div>
+            </div>
+          </div>
+          <div className="folder-sub" id="folder-data-hint">
+            {folderPrompt.localCounts.nodes +
+              folderPrompt.localCounts.items +
+              folderPrompt.localCounts.records ===
+            0
+              ? '当前浏览器里没有数据（例如清理过浏览器缓存或换了浏览器），推荐选「是，使用文件夹数据」恢复。'
+              : '选「是，使用文件夹数据」会用文件夹数据替换浏览器当前数据，适合恢复备份或换设备；选「否，保留当前数据」会保留浏览器当前数据，并用它覆盖文件夹里的主数据文件。'}
+            关闭弹窗或点「取消连接」不会改动任何一方的数据。
           </div>
         </Modal>
       )}

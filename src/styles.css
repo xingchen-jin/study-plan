@@ -2161,6 +2161,49 @@ body::before {
   line-height: 1.65;
 }
 
+/* 首次连接已有数据的文件夹：数据对比卡片 */
+.folder-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin: 0.75rem 0;
+}
+
+.folder-choice-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 0.75rem);
+  padding: 0.625rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.folder-choice-kicker {
+  font-size: 0.7188rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.folder-choice-time {
+  font-size: 0.75rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-choice-stats {
+  font-size: 0.7188rem;
+  color: var(--text-3);
+  line-height: 1.55;
+}
+
+@media (max-width: 520px) {
+  .folder-choice {
+    grid-template-columns: 1fr;
+  }
+}
+
 .folder-error {
   font-size: 0.75rem;
   color: var(--danger);

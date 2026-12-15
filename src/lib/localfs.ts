@@ -37,6 +37,45 @@ export interface ParsedDataFile {
   updatedAt: number;
 }
 
+/** 数据规模摘要：用于首次连接已有数据的文件夹时，向用户展示两边数据对比 */
+export interface DataCounts {
+  nodes: number;
+  items: number;
+  records: number;
+}
+
+export interface FolderDataInfo {
+  folderName: string;
+  /** 数据文件夹里主数据文件的时间（updatedAt，缺失时用文件修改时间） */
+  folderUpdatedAt: number;
+  folderCounts: DataCounts;
+  /** 当前浏览器里数据的最后修改时间 */
+  localUpdatedAt: number;
+  localCounts: DataCounts;
+}
+
+/** 连接已有数据的文件夹时的选择：folder=用文件夹数据覆盖浏览器；local=保留浏览器数据并写入文件夹；cancel=取消连接 */
+export type FolderChoice = 'folder' | 'local' | 'cancel';
+
+/** 选择新文件夹前的连接状态快照，用于取消时回滚 */
+interface FsRollback {
+  handle: FileSystemDirectoryHandle | null;
+  folderName: string;
+  status: FsStatus;
+  lastSavedAt: number | null;
+  lastError: string | null;
+  lastMainText: string | null;
+  lastSavedText: string | null;
+}
+
+function countsOf(raw: any): DataCounts {
+  return {
+    nodes: Array.isArray(raw?.nodes) ? raw.nodes.length : 0,
+    items: Array.isArray(raw?.items) ? raw.items.length : 0,
+    records: Array.isArray(raw?.records) ? raw.records.length : 0
+  };
+}
+
 function pad2(n: number): string {
   return n < 10 ? '0' + n : '' + n;
 }
@@ -172,6 +211,12 @@ export interface LocalFsDeps {
   applyExternal: (raw: unknown) => { ok: boolean; message: string };
   /** 轻提示（toast） */
   notify: (msg: string) => void;
+  /**
+   * 首次选择/更换文件夹且文件夹里已有有效数据时询问用户如何处理：
+   * 返回 'folder' 用文件夹数据覆盖当前浏览器数据，'local' 保留浏览器数据并写入文件夹，'cancel' 取消连接。
+   * 未提供时沿用自动按新旧合并的旧行为。
+   */
+  confirmUseFolder?: (info: FolderDataInfo) => Promise<FolderChoice>;
 }
 
 /**
@@ -193,10 +238,21 @@ export class LocalFsEngine {
   private chain: Promise<boolean> = Promise.resolve(true);
   private lastMainText: string | null = null;
   private lastSavedText: string | null = null;
+  /** pick() 结束时交给调用方展示的结果提示（比选文件夹前的通用 toast 更重要） */
+  private notice: string | null = null;
+  /** 本次 pick() 是否被用户在确认弹窗中取消（取消后可能已回滚到之前连接的文件夹） */
+  private pickCanceled = false;
 
   private listeners = new Set<(s: FsSnapshot) => void>();
 
   constructor(private deps: LocalFsDeps) {}
+
+  /** 取走最近一次连接操作产生的重要提示（取后清空） */
+  takeNotice(): string | null {
+    const n = this.notice;
+    this.notice = null;
+    return n;
+  }
 
   snapshot(): FsSnapshot {
     return {
@@ -270,7 +326,7 @@ export class LocalFsEngine {
         this.lastError = null;
         this.emit();
         await this.ensureOpenHelper();
-        await this.reconcile();
+        await this.reconcile(false);
       } else {
         this.status = 'needs-permission';
         this.lastError = '浏览器需要你点击一次以恢复文件夹读写权限';
@@ -298,11 +354,23 @@ export class LocalFsEngine {
       return false;
     }
     if (!handle) return false;
+    // 保留旧连接状态：用户若在“是否用文件夹数据覆盖”弹窗中点取消，可回滚到之前已连接的文件夹
+    const rollback: FsRollback = {
+      handle: this.handle,
+      folderName: this.folderName,
+      status: this.status,
+      lastSavedAt: this.lastSavedAt,
+      lastError: this.lastError,
+      lastMainText: this.lastMainText,
+      lastSavedText: this.lastSavedText
+    };
     this.handle = handle;
     this.folderName = handle.name || '已选文件夹';
     this.lastMainText = null;
     this.lastSavedText = null;
     this.lastSavedAt = null;
+    this.notice = null;
+    this.pickCanceled = false;
     try {
       await idbSetKey(FS_HANDLE_KEY, handle);
     } catch {
@@ -313,12 +381,47 @@ export class LocalFsEngine {
     this.emit();
     try {
       await this.ensureOpenHelper();
-      await this.reconcile();
+      await this.reconcile(true, rollback);
     } catch (e) {
       this.handleFsError(e);
       return false;
     }
-    return this.status === 'connected';
+    return !this.pickCanceled && this.status === 'connected';
+  }
+
+  /** 用户在首次连接确认弹窗中选择取消：恢复之前的连接状态（若之前未连接则回到未连接），不写入任何数据 */
+  private async abortPick(rollback?: FsRollback): Promise<void> {
+    this.pickCanceled = true;
+    if (rollback) {
+      this.handle = rollback.handle;
+      this.folderName = rollback.folderName;
+      this.status = rollback.status;
+      this.lastSavedAt = rollback.lastSavedAt;
+      this.lastError = rollback.lastError;
+      this.lastMainText = rollback.lastMainText;
+      this.lastSavedText = rollback.lastSavedText;
+      try {
+        if (rollback.handle) await idbSetKey(FS_HANDLE_KEY, rollback.handle);
+        else await idbDelKey(FS_HANDLE_KEY);
+      } catch {
+        /* ignore */
+      }
+      this.emit();
+      return;
+    }
+    this.handle = null;
+    this.folderName = '';
+    this.status = 'off';
+    this.lastSavedAt = null;
+    this.lastError = null;
+    this.lastMainText = null;
+    this.lastSavedText = null;
+    try {
+      await idbDelKey(FS_HANDLE_KEY);
+    } catch {
+      /* ignore */
+    }
+    this.emit();
   }
 
   /** 用户点击后重新申请权限（必须由用户手势触发） */
@@ -336,7 +439,7 @@ export class LocalFsEngine {
       this.lastError = null;
       this.emit();
       await this.ensureOpenHelper();
-      await this.reconcile();
+      await this.reconcile(false);
       return this.status === 'connected';
     } catch (e) {
       this.handleFsError(e);
@@ -363,11 +466,12 @@ export class LocalFsEngine {
 
   /**
    * 启用/恢复文件夹时的核对：
-   * - 文件较新 → 载入文件数据（本机无有效时间戳且有内容时保守地以本机为准）
-   * - 文件较旧/缺失 → 立即用本机数据写一次（旧主文件自动进入 prev）
-   * - 文件损坏 → 原损坏内容另存为 corrupt，再用本机数据重建
+   * - 交互式连接（首次选择 / 更换文件夹）且文件夹已有有效数据 → 先询问用户是否用文件夹数据覆盖浏览器数据；
+   * - 自动恢复（刷新页面恢复授权）→ 文件较新或本机无数据时静默载入文件数据；
+   * - 文件较旧/缺失/保留本机 → 立即用本机数据写一次（旧主文件自动进入 prev）；
+   * - 文件损坏 → 原损坏内容另存为 corrupt，再用本机数据重建。
    */
-  private async reconcile(): Promise<void> {
+  private async reconcile(interactive = false, rollback?: FsRollback): Promise<void> {
     const dir = this.handle;
     if (!dir) return;
     let existing: { text: string; lastModified: number } | null = null;
@@ -387,13 +491,61 @@ export class LocalFsEngine {
         const localUpdated = local.updatedAt || 0;
         const localHas = dataHasContent(local);
         const remoteHas = dataHasContent(parsed.data);
+        const sameAsLocal =
+          parsed.updatedAt === localUpdated && JSON.stringify(parsed.data) === JSON.stringify(local);
+
+        if (
+          interactive &&
+          typeof this.deps.confirmUseFolder === 'function' &&
+          remoteHas &&
+          !sameAsLocal
+        ) {
+          const choice = await this.deps
+            .confirmUseFolder({
+              folderName: this.folderName,
+              folderUpdatedAt: fileUpdated,
+              folderCounts: countsOf(parsed.data),
+              localUpdatedAt: localUpdated,
+              localCounts: {
+                nodes: local.nodes.length,
+                items: local.items.length,
+                records: local.records.length
+              }
+            })
+            .catch((): FolderChoice => 'cancel');
+          if (choice === 'cancel') {
+            await this.abortPick(rollback);
+            return;
+          }
+          if (choice === 'folder') {
+            const res = this.deps.applyExternal(parsed.data);
+            if (res.ok) {
+              this.notice = `已用数据文件夹的数据覆盖当前浏览器数据（${res.message}）`;
+              this.emit();
+              return;
+            }
+          } else {
+            // 保留本机数据：刷新本机数据时间戳，让本次选择成为双方公认的最新版本，再由自动保存写入文件夹
+            const res = this.deps.applyExternal(local);
+            if (res.ok) {
+              this.notice = '已保留当前浏览器数据，并写入数据文件夹';
+              this.emit();
+              return;
+            }
+            await this.saveNow('connect');
+            return;
+          }
+        }
+
         const remoteNewer =
           (localUpdated > 0 && fileUpdated > localUpdated) ||
           (localUpdated === 0 && !localHas && remoteHas && fileUpdated > 0);
         if (remoteNewer) {
           const res = this.deps.applyExternal(parsed.data);
           if (res.ok) {
-            this.deps.notify(`已载入数据文件夹中较新的数据：${res.message}`);
+            const msg = `已载入数据文件夹中较新的数据：${res.message}`;
+            if (interactive) this.notice = msg;
+            else this.deps.notify(msg);
             this.emit();
             return;
           }
