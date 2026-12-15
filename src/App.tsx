@@ -7,6 +7,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { ItemSheet } from './components/ItemSheet';
 import { ItemEditor } from './components/ItemEditor';
 import { TimerLayer } from './components/TimerLayer';
+import { LocalProvider, useLocal } from './local';
 import { IconChart, IconGear, IconLayers, IconToday } from './components/icons';
 import type { NavKey } from './types';
 
@@ -41,6 +42,7 @@ function useTheme() {
 
 function Shell() {
   const { data, ready, toastMsg } = useStore();
+  const { fs, restorePermission } = useLocal();
   const [nav, setNav] = useState<NavKey>(() => {
     const h = location.hash.replace('#/', '');
     return (['today', 'plans', 'stats', 'settings'].includes(h) ? h : 'today') as NavKey;
@@ -95,6 +97,16 @@ function Shell() {
 
       <main className="main">
         <div className="main-inner">
+          {ready && fs.status === 'needs-permission' && (
+            <div className="sync-banner" role="status">
+              <span>
+                数据文件夹「{fs.folderName || '已选文件夹'}」需要重新允许读写，才能继续自动保存到本地
+              </span>
+              <button className="btn btn-sm btn-primary" onClick={() => void restorePermission()}>
+                恢复自动保存
+              </button>
+            </div>
+          )}
           {!ready ? null : (
             <>
               {nav === 'today' && <TodayPage onOpenItem={setOpenItemId} goPlans={() => setNav('plans')} />}
@@ -139,7 +151,9 @@ function Shell() {
 export default function App() {
   return (
     <StoreProvider>
-      <Shell />
+      <LocalProvider>
+        <Shell />
+      </LocalProvider>
     </StoreProvider>
   );
 }

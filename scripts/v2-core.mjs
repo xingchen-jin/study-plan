@@ -1,8 +1,12 @@
 import puppeteer from 'puppeteer-core';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import fs from 'node:fs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// 所有测试产物（浏览器配置、截图、临时 JSON 等）统一放到项目上一级的 Temp 文件夹
+const ROOT = process.env.STUDY_PLAN_TMP || path.resolve(PROJECT_ROOT, '..', 'Temp');
+fs.mkdirSync(path.join(ROOT, '.shots'), { recursive: true });
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const BASE = 'http://localhost:5183';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -128,7 +132,7 @@ let d = await store();
 const a1 = d.items.find((i) => i.id === 'a1');
 const a2 = d.items.find((i) => i.id === 'a2');
 const a3 = d.items.find((i) => i.id === 'a3');
-check('迁移后版本升到 v2', d.version === 2, `version=${d.version}`);
+check('迁移后版本升到 v3', d.version === 3, `version=${d.version}`);
 check('集合去掉 kind / period / dueDate', d.nodes.every((n) => n.kind === undefined && n.period === undefined && n.dueDate === undefined), Object.keys(d.nodes[0]).join(','));
 check('每日集合下的目标继承「每日」', a1?.scope === 'daily', a1?.scope);
 check('截止集合下的目标变成「截止」并带上日期', a2?.scope === 'due' && a2?.dueDate === '2027-01-05', `${a2?.scope}/${a2?.dueDate}`);

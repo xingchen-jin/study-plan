@@ -2,20 +2,6 @@
 node_modules/
 dist/
 dist-ssr/
-
-# 本地测试与调试产物（浏览器配置目录、截图、备份）
-.cprof*/
-.e2e*/
-.vprof-*/
-.mprof-*/
-.shots-prof-*/
-.off-*/
-.hv-*/
-.chk-*/
-.t-*/
-.t-*/
-.dl/
-.shots/
 *.local
 
 # 编辑器 / 系统

@@ -80,6 +80,10 @@ export interface Settings {
   sound: boolean;
   notify: boolean;
   showCreatedAt: boolean;
+  /** 背景图不透明度（0-100）：数值越大背景图越明显 */
+  bgOpacity: number;
+  /** 背景图模糊半径（px） */
+  bgBlur: number;
 }
 
 export interface TimerState {
@@ -96,6 +100,8 @@ export interface TimerState {
 
 export interface AppData {
   version: number;
+  /** 最后一次数据变更时间（用于与本地数据文件夹比较新旧） */
+  updatedAt?: number;
   nodes: PlanNode[];
   items: PlanItem[];
   records: StudyRecord[];
@@ -110,11 +116,14 @@ export const DEFAULT_SETTINGS: Settings = {
   breakMinutes: 5,
   sound: true,
   notify: true,
-  showCreatedAt: true
+  showCreatedAt: true,
+  bgOpacity: 42,
+  bgBlur: 0
 };
 
 export const EMPTY_DATA: AppData = {
-  version: 2,
+  version: 3,
+  updatedAt: 0,
   nodes: [],
   items: [],
   records: [],

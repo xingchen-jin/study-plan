@@ -1,4 +1,11 @@
 import puppeteer from 'puppeteer-core';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TEMP_ROOT = process.env.STUDY_PLAN_TMP || path.resolve(PROJECT_ROOT, '..', 'Temp');
+fs.mkdirSync(TEMP_ROOT, { recursive: true });
 
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const BASE = process.env.BASE || 'http://localhost:4183';
@@ -7,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: 'new',
-  userDataDir: 'C:/Users/jinzi/AppData/Local/Temp/pwatchk-' + Date.now(),
+  userDataDir: path.join(TEMP_ROOT, 'pwa-check-' + Date.now()),
   args: ['--no-first-run', '--disable-gpu']
 });
 const page = await browser.newPage();

@@ -4,7 +4,10 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// 所有测试产物（浏览器配置、截图、临时 JSON 等）统一放到项目上一级的 Temp 文件夹
+const ROOT = process.env.STUDY_PLAN_TMP || path.resolve(PROJECT_ROOT, '..', 'Temp');
+fs.mkdirSync(path.join(ROOT, '.shots'), { recursive: true });
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const BASE = 'http://localhost:5183';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -191,7 +194,7 @@ const backup = await page.evaluate(async () => {
 const backupObj = JSON.parse(backup || '{}');
 check(
   '导出得到完整 JSON 备份',
-  backupObj.version === 2 &&
+  (backupObj.version === 2 || backupObj.version === 3) &&
     backupObj.nodes.length === beforeExport.nodes.length &&
     backupObj.items.length === beforeExport.items.length &&
     backupObj.records.length === beforeExport.records.length,
@@ -208,9 +211,9 @@ d = await storeNow();
 check('恢复出厂清空计划与记录但保留外观设置', d.nodes.length === 0 && d.items.length === 0 && d.records.length === 0 && d.settings.theme === 'office', `nodes=${d.nodes.length}`);
 
 // 导入刚才的备份
-const tmpFile = path.join(os.tmpdir(), 'study-plan-backup-' + Date.now() + '.json');
+const tmpFile = path.join(ROOT, 'study-plan-backup-' + Date.now() + '.json');
 fs.writeFileSync(tmpFile, backup, 'utf8');
-const fileInput = await page.$('input[type="file"]');
+const fileInput = await page.$('#import-json');
 await fileInput.uploadFile(tmpFile);
 await sleep(1200);
 d = await storeNow();
@@ -224,9 +227,9 @@ check('导入后计划集、目标、记录与备份一致', sameNodes && sameIt
 fs.unlinkSync(tmpFile);
 
 // 导入非法文件给出错误提示
-const badFile = path.join(os.tmpdir(), 'bad-' + Date.now() + '.json');
+const badFile = path.join(ROOT, 'bad-' + Date.now() + '.json');
 fs.writeFileSync(badFile, '{"hello": 1}', 'utf8');
-const fileInput2 = await page.$('input[type="file"]');
+const fileInput2 = await page.$('#import-json');
 await fileInput2.uploadFile(badFile);
 await sleep(700);
 const badToast = await page.evaluate(() => document.querySelector('.toast')?.textContent || '');

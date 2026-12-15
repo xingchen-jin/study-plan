@@ -237,8 +237,18 @@ function migrate(raw: any): AppData {
   const settings: Settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
   if (!['office', 'fresh', 'elegant'].includes(settings.theme)) settings.theme = 'office';
   if (!['light', 'dark', 'system'].includes(settings.mode)) settings.mode = 'system';
+  settings.bgOpacity = Math.max(0, Math.min(100, num(settings.bgOpacity, DEFAULT_SETTINGS.bgOpacity)));
+  settings.bgBlur = Math.max(0, Math.min(20, num(settings.bgBlur, DEFAULT_SETTINGS.bgBlur)));
 
-  return { version: 2, nodes, items, records, settings, timer };
+  return {
+    version: 3,
+    updatedAt: Math.max(0, num(raw.updatedAt, 0)),
+    nodes,
+    items,
+    records,
+    settings,
+    timer
+  };
 }
 
 export interface NodeDraft {
@@ -286,6 +296,8 @@ interface StoreApi {
   completeTimer: () => void;
   skipBreak: () => void;
   updateSettings: (patch: Partial<Settings>) => void;
+  /** 用外部数据（本地文件夹里的 JSON）整体替换当前数据 */
+  applyExternalData: (raw: unknown) => { ok: boolean; message: string };
   exportJSON: () => void;
   importJSON: (text: string) => { ok: boolean; message: string };
   clearAll: () => void;
@@ -321,7 +333,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const commit = useCallback(
     (fn: (d: AppData) => AppData) => {
       setData((prev) => {
-        const next = syncDone(fn(prev));
+        const merged = syncDone(fn(prev));
+        const next = { ...merged, updatedAt: nowStamp() };
         dataRef.current = next;
         persist(next);
         return next;
@@ -372,6 +385,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       // 兜底：历史数据或手工导入里已达标的周期，补齐派生完成标记
       next = syncDone(next);
+      // 旧版本地数据没有 updatedAt：首次升级时补上时间戳，避免被文件夹里更旧的文件误覆盖
+      if (raw && !next.updatedAt) next = { ...next, updatedAt: nowStamp() };
       // 把归一化/迁移后的结果写回，避免旧格式每次打开都重新迁移
       void idbSet(next);
       lsSet(next);
@@ -744,6 +759,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
       updateSettings(patch) {
         commit((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
+      },
+      applyExternalData(raw) {
+        if (!raw || typeof raw !== 'object') return { ok: false, message: '外部数据格式不正确' };
+        const next = syncDone(migrate(raw));
+        commit(() => next);
+        return {
+          ok: true,
+          message: `已载入本地文件数据：${next.nodes.length} 个集合、${next.items.length} 个目标`
+        };
       },
       exportJSON() {
         const blob = new Blob([JSON.stringify(dataRef.current, null, 2)], { type: 'application/json' });

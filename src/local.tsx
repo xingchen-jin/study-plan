@@ -1,0 +1,297 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from './store';
+import type { AppData } from './types';
+import { LocalFsEngine, type FsSnapshot } from './lib/localfs';
+import {
+  deleteBackgroundBlob,
+  loadBackgroundBlob,
+  prepareBackground,
+  saveBackgroundBlob
+} from './lib/background';
+
+/** 保存节奏：停止编辑后 1.5 秒写入，持续编辑最长 30 秒兜底写入 */
+export const SAVE_DEBOUNCE_MS = 1500;
+export const SAVE_MAX_WAIT_MS = 30000;
+
+/** 结构性变化或计时状态变化时立即写入 */
+function isUrgentChange(prev: AppData, next: AppData): boolean {
+  if (prev.nodes.length !== next.nodes.length) return true;
+  if (prev.items.length !== next.items.length) return true;
+  if (prev.records.length !== next.records.length) return true;
+  if (!!prev.timer !== !!next.timer) return true;
+  if (
+    prev.timer &&
+    next.timer &&
+    (prev.timer.phase !== next.timer.phase || (prev.timer.startedAt === null) !== (next.timer.startedAt === null))
+  ) {
+    return true;
+  }
+  if (prev.nodes.length === next.nodes.length) {
+    for (let i = 0; i < prev.nodes.length; i++) {
+      if ((prev.nodes[i].doneAt || 0) !== (next.nodes[i].doneAt || 0)) return true;
+    }
+  }
+  return false;
+}
+
+interface LocalApi {
+  fs: FsSnapshot;
+  /** 背景图的 object URL（未设置时为 null） */
+  bgUrl: string | null;
+  hasBg: boolean;
+  bgBusy: boolean;
+  pickFolder: () => Promise<void>;
+  restorePermission: () => Promise<void>;
+  saveNow: () => Promise<void>;
+  disconnectFolder: () => Promise<void>;
+  chooseBackground: (file: File) => Promise<void>;
+  removeBackground: () => Promise<void>;
+}
+
+const LocalCtx = createContext<LocalApi | null>(null);
+
+export function LocalProvider({ children }: { children: React.ReactNode }) {
+  const store = useStore();
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  const { data, ready } = store;
+
+  const engineRef = useRef<LocalFsEngine | null>(null);
+  if (!engineRef.current) {
+    engineRef.current = new LocalFsEngine({
+      getLocal: () => storeRef.current.data,
+      applyExternal: (raw) => storeRef.current.applyExternalData(raw),
+      notify: (msg) => storeRef.current.toast(msg)
+    });
+  }
+  const engine = engineRef.current;
+
+  const [fs, setFs] = useState<FsSnapshot>(() => engine.snapshot());
+
+  useEffect(() => engine.subscribe(setFs), [engine]);
+
+  // 数据就绪后再读取上次授权的文件夹
+  useEffect(() => {
+    if (!ready) return;
+    void engine.init();
+  }, [ready, engine]);
+
+  // —— 自动保存调度 ——
+  const prevDataRef = useRef<AppData | null>(null);
+  const debounceRef = useRef<number | null>(null);
+  const maxWaitRef = useRef<number | null>(null);
+  const dirtyRef = useRef(false);
+
+  const clearTimers = useCallback(() => {
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    if (maxWaitRef.current) {
+      window.clearTimeout(maxWaitRef.current);
+      maxWaitRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const prev = prevDataRef.current;
+    prevDataRef.current = data;
+    if (!prev || prev === data) return;
+    if (engine.snapshot().status !== 'connected') return;
+
+    const run = () => {
+      clearTimers();
+      dirtyRef.current = false;
+      void engine.saveNow('auto');
+    };
+
+    dirtyRef.current = true;
+    if (isUrgentChange(prev, data)) {
+      run();
+      return;
+    }
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    debounceRef.current = window.setTimeout(run, SAVE_DEBOUNCE_MS);
+    if (!maxWaitRef.current) maxWaitRef.current = window.setTimeout(run, SAVE_MAX_WAIT_MS);
+  }, [data, ready, engine, clearTimers]);
+
+  // 离开页面 / 切到后台时强制写入
+  useEffect(() => {
+    const flush = () => {
+      if (engine.snapshot().status !== 'connected') return;
+      if (!dirtyRef.current && !debounceRef.current && !maxWaitRef.current) return;
+      clearTimers();
+      dirtyRef.current = false;
+      void engine.saveNow('leave');
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [engine, clearTimers]);
+
+  useEffect(() => clearTimers, [clearTimers]);
+
+  // —— 背景图 ——
+  const [bgBlob, setBgBlob] = useState<Blob | null>(null);
+  const [bgUrl, setBgUrl] = useState<string | null>(null);
+  const [bgBusy, setBgBusy] = useState(false);
+  const [bgLoaded, setBgLoaded] = useState(false);
+  const bgBlobRef = useRef<Blob | null>(null);
+  bgBlobRef.current = bgBlob;
+
+  useEffect(() => {
+    let alive = true;
+    loadBackgroundBlob()
+      .then((b) => {
+        if (alive && b) setBgBlob(b);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setBgLoaded(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!bgBlob) {
+      setBgUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(bgBlob);
+    setBgUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [bgBlob]);
+
+  // 把背景图、透明度、模糊应用到 CSS 变量
+  useEffect(() => {
+    const root = document.documentElement;
+    const has = !!bgBlob && !!bgUrl;
+    root.setAttribute('data-has-bg', has ? 'true' : 'false');
+    if (has && bgUrl) root.style.setProperty('--bg-image', `url("${bgUrl}")`);
+    else root.style.removeProperty('--bg-image');
+    const op = Number(data.settings.bgOpacity);
+    const blur = Number(data.settings.bgBlur);
+    root.style.setProperty('--bg-opacity', String(has ? Math.max(0, Math.min(100, op || 0)) / 100 : 0));
+    root.style.setProperty('--bg-blur', `${has ? Math.max(0, Math.min(20, blur || 0)) : 0}px`);
+  }, [bgBlob, bgUrl, data.settings.bgOpacity, data.settings.bgBlur]);
+
+  // 连接数据文件夹后：本机有背景图则复制进 assets；本机没有则尝试从文件夹恢复
+  useEffect(() => {
+    if (fs.status !== 'connected' || !bgLoaded) return;
+    let alive = true;
+    (async () => {
+      const local = bgBlobRef.current;
+      if (local) {
+        await engine.writeBackgroundAsset(local);
+        return;
+      }
+      const fromFolder = await engine.readBackgroundAsset();
+      if (!fromFolder || !alive || bgBlobRef.current) return;
+      await saveBackgroundBlob(fromFolder);
+      if (alive) {
+        setBgBlob(fromFolder);
+        storeRef.current.toast('已从数据文件夹恢复背景图');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [fs.status, bgLoaded, engine]);
+
+  const pickFolder = useCallback(async () => {
+    if (!engine.supported) {
+      storeRef.current.toast('当前浏览器不支持自动写入文件夹，数据仍保存在本机浏览器中');
+      return;
+    }
+    const ok = await engine.pick();
+    const snap = engine.snapshot();
+    if (ok) {
+      storeRef.current.toast(`已连接数据文件夹「${snap.folderName}」，后续修改会自动保存`);
+    } else if (snap.lastError) {
+      storeRef.current.toast(snap.lastError);
+    }
+  }, [engine]);
+
+  const restorePermission = useCallback(async () => {
+    const ok = await engine.restorePermission();
+    const snap = engine.snapshot();
+    if (ok) storeRef.current.toast(`已恢复自动保存：${snap.folderName}`);
+    else if (snap.lastError) storeRef.current.toast(snap.lastError);
+  }, [engine]);
+
+  const saveNow = useCallback(async () => {
+    const ok = await engine.saveNow('manual');
+    const snap = engine.snapshot();
+    if (ok) storeRef.current.toast(`已保存到「${snap.folderName}」`);
+    else storeRef.current.toast(snap.lastError || '保存失败，请检查数据文件夹');
+  }, [engine]);
+
+  const disconnectFolder = useCallback(async () => {
+    await engine.disconnect();
+    storeRef.current.toast('已断开数据文件夹，数据仍保存在本机浏览器中');
+  }, [engine]);
+
+  const chooseBackground = useCallback(
+    async (file: File) => {
+      setBgBusy(true);
+      try {
+        const blob = await prepareBackground(file);
+        const ok = await saveBackgroundBlob(blob);
+        if (!ok) throw new Error('背景图保存失败，可能是浏览器存储不可用');
+        setBgBlob(blob);
+        if (engine.snapshot().status === 'connected') void engine.writeBackgroundAsset(blob);
+        storeRef.current.toast('背景图已更新');
+      } catch (e: any) {
+        storeRef.current.toast(e?.message || '背景图设置失败');
+      } finally {
+        setBgBusy(false);
+      }
+    },
+    [engine]
+  );
+
+  const removeBackground = useCallback(async () => {
+    setBgBusy(true);
+    try {
+      await deleteBackgroundBlob();
+      setBgBlob(null);
+      if (engine.snapshot().status === 'connected') await engine.removeBackgroundAsset();
+      storeRef.current.toast('已移除背景图');
+    } finally {
+      setBgBusy(false);
+    }
+  }, [engine]);
+
+  const api = useMemo<LocalApi>(
+    () => ({
+      fs,
+      bgUrl,
+      hasBg: !!bgBlob && !!bgUrl,
+      bgBusy,
+      pickFolder,
+      restorePermission,
+      saveNow,
+      disconnectFolder,
+      chooseBackground,
+      removeBackground
+    }),
+    [fs, bgUrl, bgBlob, bgBusy, pickFolder, restorePermission, saveNow, disconnectFolder, chooseBackground, removeBackground]
+  );
+
+  return <LocalCtx.Provider value={api}>{children}</LocalCtx.Provider>;
+}
+
+export function useLocal(): LocalApi {
+  const ctx = useContext(LocalCtx);
+  if (!ctx) throw new Error('useLocal must be used inside LocalProvider');
+  return ctx;
+}

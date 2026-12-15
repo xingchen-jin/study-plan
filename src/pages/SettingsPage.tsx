@@ -1,9 +1,16 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../store';
+import { useLocal } from '../local';
 import { Confirm, Modal, Segmented, Toggle } from '../components/ui';
-import { IconDownload, IconUpload, IconBell } from '../components/icons';
+import { IconDownload, IconUpload, IconBell, IconFolder } from '../components/icons';
 import { ensureNotifyPermission } from '../lib/notify';
 import { dayKey, addDays } from '../lib/date';
+
+function timeLabel(ts: number): string {
+  const d = new Date(ts);
+  const p = (n: number) => (n < 10 ? '0' + n : '' + n);
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
 
 const THEMES: { key: 'office' | 'fresh' | 'elegant'; name: string; desc: string; colors: string[] }[] = [
   { key: 'office', name: '灰色办公', desc: '克制、专注', colors: ['#f2f3f5', '#ffffff', '#46617f'] },
@@ -13,8 +20,10 @@ const THEMES: { key: 'office' | 'fresh' | 'elegant'; name: string; desc: string;
 
 export function SettingsPage() {
   const { data, updateSettings, exportJSON, importJSON, deleteRecordsInRange, clearRecords, clearAll, toast } = useStore();
+  const local = useLocal();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [confirm, setConfirm] = useState<{ title: string; desc: string; onOk: () => void } | null>(null);
+  const bgFileRef = useRef<HTMLInputElement>(null);
+  const [confirm, setConfirm] = useState<{ title: string; desc: string; confirmText?: string; onOk: () => void } | null>(null);
   const [cleanOpen, setCleanOpen] = useState(false);
   const [cleanStart, setCleanStart] = useState(dayKey(addDays(new Date(), -30)));
   const [cleanEnd, setCleanEnd] = useState(dayKey(new Date()));
@@ -26,7 +35,7 @@ export function SettingsPage() {
       <div className="page-head">
         <div>
           <h1 className="page-title">设置</h1>
-          <div className="page-sub">所有数据保存在本机浏览器，可随时备份或清除</div>
+          <div className="page-sub">数据保存在本机浏览器，也可自动写入本地文件夹；可随时备份或清除</div>
         </div>
       </div>
 
@@ -65,6 +74,197 @@ export function SettingsPage() {
             ]}
           />
         </div>
+      </div>
+
+      <div className="stat-card" id="bg-card">
+        <div className="sec-kicker">自定义背景</div>
+        <div className="bg-row">
+          <div className={'bg-preview' + (local.hasBg ? ' has' : '')}>
+            {local.hasBg && local.bgUrl ? <img src={local.bgUrl} alt="背景预览" /> : <span>默认背景</span>}
+          </div>
+          <div className="bg-info">
+            <div className="bg-title">{local.hasBg ? '已设置背景图' : '还没有背景图'}</div>
+            <div className="bg-hint">
+              支持 JPG / PNG / WebP，自动压缩到最长边 2560px，保存在本机浏览器
+              {local.fs.status === 'connected' ? '，并会复制一份到数据文件夹的 assets/background.jpg。' : '。'}
+            </div>
+            <div className="toolbar">
+              <button className="btn btn-sm btn-primary" onClick={() => bgFileRef.current?.click()} disabled={local.bgBusy}>
+                {local.bgBusy ? '处理中…' : local.hasBg ? '更换背景图' : '选择背景图'}
+              </button>
+              {local.hasBg && (
+                <button className="btn btn-sm" onClick={() => void local.removeBackground()} disabled={local.bgBusy}>
+                  移除背景
+                </button>
+              )}
+            </div>
+            <input
+              ref={bgFileRef}
+              id="bg-file"
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void local.chooseBackground(f);
+              }}
+            />
+          </div>
+        </div>
+        <div className="slider-list">
+          <div className="slider-row">
+            <label htmlFor="bg-opacity">背景图不透明度</label>
+            <input
+              id="bg-opacity"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={s.bgOpacity}
+              onChange={(e) => updateSettings({ bgOpacity: Number(e.target.value) })}
+            />
+            <b>{s.bgOpacity}%</b>
+          </div>
+          <div className="slider-hint">
+            数值越大背景图越明显，0% 完全隐藏；文字和卡片始终在背景图上方。
+            {!local.hasBg ? ' 选择背景图后生效。' : ''}
+          </div>
+          <div className="slider-row">
+            <label htmlFor="bg-blur">柔和模糊</label>
+            <input
+              id="bg-blur"
+              type="range"
+              min={0}
+              max={12}
+              step={1}
+              value={s.bgBlur}
+              onChange={(e) => updateSettings({ bgBlur: Number(e.target.value) })}
+            />
+            <b>{s.bgBlur}px</b>
+          </div>
+        </div>
+      </div>
+
+      <div className="stat-card" id="local-folder-card">
+        <div className="sec-kicker">本地数据文件夹 · 自动保存</div>
+        {!local.fs.supported ? (
+          <div className="folder-box">
+            <div className="folder-note">
+              当前浏览器不支持自动写入本地文件夹（移动端或 Firefox / Safari 等暂不支持该能力）。
+              数据仍会实时保存在本机浏览器（IndexedDB / localStorage），不受页面刷新影响，可在下方导出 JSON 手动备份。
+            </div>
+          </div>
+        ) : (
+          <>
+            {local.fs.status === 'off' && (
+              <div className="folder-box">
+                <div className="folder-note">
+                  选择一个本机文件夹，之后每次修改都会自动写入 JSON 文件，刷新页面、清理浏览器数据都不怕。
+                </div>
+                <div className="folder-path">
+                  建议默认路径：<code>文档\StudyPlan</code>（Windows 即 <code>C:\Users\&lt;用户名&gt;\Documents\StudyPlan</code>）
+                </div>
+                <div className="toolbar">
+                  <button className="btn btn-primary btn-sm" onClick={() => void local.pickFolder()}>
+                    <IconFolder size={13} /> 选择数据文件夹
+                  </button>
+                </div>
+              </div>
+            )}
+            {local.fs.status === 'needs-permission' && (
+              <div className="folder-box">
+                <div className="folder-note">
+                  已记住数据文件夹「<b>{local.fs.folderName || '已选文件夹'}</b>」，浏览器需要你点一下才能继续读写。
+                </div>
+                <div className="toolbar">
+                  <button className="btn btn-primary btn-sm" onClick={() => void local.restorePermission()}>
+                    恢复自动保存
+                  </button>
+                  <button className="btn btn-sm" onClick={() => void local.pickFolder()}>
+                    更换文件夹
+                  </button>
+                </div>
+              </div>
+            )}
+            {local.fs.status === 'connected' && (
+              <div className="folder-box">
+                <div className="folder-state">
+                  <span className="folder-dot" /> 已连接：<code>{local.fs.folderName}</code>
+                </div>
+                <div className="folder-sub">
+                  {local.fs.lastSavedAt
+                    ? `最近保存：${timeLabel(local.fs.lastSavedAt)} · `
+                    : '正在准备首次保存… · '}
+                  停止编辑约 1.5 秒后写入，最长 30 秒兜底；离开页面时强制写入
+                </div>
+                <div className="toolbar">
+                  <button className="btn btn-sm btn-primary" onClick={() => void local.saveNow()}>
+                    立即保存
+                  </button>
+                  <button className="btn btn-sm" onClick={() => void local.pickFolder()}>
+                    更换文件夹
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setConfirm({
+                        title: '断开数据文件夹？',
+                        desc: `只会让应用不再自动写入「${local.fs.folderName}」，文件夹里的 JSON 文件不会被删除；浏览器内的数据仍保留。`,
+                        confirmText: '断开连接',
+                        onOk: () => {
+                          void local.disconnectFolder();
+                          setConfirm(null);
+                        }
+                      })
+                    }
+                  >
+                    断开连接
+                  </button>
+                </div>
+              </div>
+            )}
+            {local.fs.status === 'error' && (
+              <div className="folder-box">
+                <div className="folder-error">{local.fs.lastError || '数据文件夹不可用'}</div>
+                <div className="folder-sub">
+                  数据仍安全保存在浏览器中{local.fs.folderName ? `；原文件夹：${local.fs.folderName}` : ''}。
+                </div>
+                <div className="toolbar">
+                  <button className="btn btn-primary btn-sm" onClick={() => void local.pickFolder()}>
+                    重新选择文件夹
+                  </button>
+                  <button className="btn btn-sm" onClick={() => void local.disconnectFolder()}>
+                    断开连接
+                  </button>
+                </div>
+              </div>
+            )}
+            {local.fs.lastError && local.fs.status !== 'error' && local.fs.status !== 'needs-permission' && (
+              <div className="folder-error" style={{ marginTop: 8 }}>
+                {local.fs.lastError}
+              </div>
+            )}
+            <div className="folder-files">
+              <span className="folder-files-title">文件夹里会保存：</span>
+              <span>
+                <code>study-plan-data.json</code> 最新主文件
+              </span>
+              <span>
+                <code>study-plan-data.prev.json</code> 上一版
+              </span>
+              <span>
+                <code>backups/backup-*.json</code> 最近 8 份滚动快照（约 10 分钟一份）
+              </span>
+              <span>
+                <code>backups/daily-*.json</code> 最近 7 天每日快照
+              </span>
+              <span>
+                <code>assets/background.jpg</code> 背景图备份（若设置过背景）
+              </span>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="stat-card">
@@ -185,6 +385,7 @@ export function SettingsPage() {
           </button>
           <input
             ref={fileRef}
+            id="import-json"
             type="file"
             accept="application/json,.json"
             style={{ display: 'none' }}
@@ -225,7 +426,7 @@ export function SettingsPage() {
       <div style={{ fontSize: 11.5, color: 'var(--text-3)', textAlign: 'center', padding: '8px 0 4px', lineHeight: 1.9 }}>
         学习计划 · 本地优先 · 可安装到主屏离线使用
         <br />
-        数据存在浏览器的 IndexedDB 中，清理浏览器数据会一并删除，建议定期导出备份。
+        数据先保存在浏览器 IndexedDB 中；连接本地数据文件夹后会自动同步写入 JSON，清理浏览器数据前建议保留数据文件夹或导出备份。
       </div>
 
       {cleanOpen && (
@@ -267,7 +468,7 @@ export function SettingsPage() {
       )}
 
       {confirm && (
-        <Confirm title={confirm.title} desc={confirm.desc} onCancel={() => setConfirm(null)} onOk={confirm.onOk} />
+        <Confirm title={confirm.title} desc={confirm.desc} confirmText={confirm.confirmText} onCancel={() => setConfirm(null)} onOk={confirm.onOk} />
       )}
     </div>
   );
