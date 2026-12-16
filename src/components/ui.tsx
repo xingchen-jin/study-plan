@@ -1,6 +1,32 @@
 import React, { useEffect, useRef } from 'react';
 import { IconX } from './icons';
 
+/**
+ * 全局页面滚动锁（引用计数）。
+ * 弹层可以嵌套或同时存在（例如目标详情 + 编辑弹层）；若每个弹层各自记录/恢复
+ * body.style.overflow，后挂载的先卸载或同时卸载时会把 'hidden' 写回 body 且无人恢复，
+ * 页面就再也无法滚动。这里只在第一个弹层打开时锁定、最后一个关闭时恢复原始值。
+ */
+let scrollLockCount = 0;
+let scrollLockPrevOverflow: string | null = null;
+
+function useBodyScrollLock(): void {
+  useEffect(() => {
+    if (scrollLockCount === 0) {
+      scrollLockPrevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    scrollLockCount++;
+    return () => {
+      scrollLockCount = Math.max(0, scrollLockCount - 1);
+      if (scrollLockCount === 0) {
+        document.body.style.overflow = scrollLockPrevOverflow ?? '';
+        scrollLockPrevOverflow = null;
+      }
+    };
+  }, []);
+}
+
 export function Modal({
   title,
   onClose,
@@ -14,16 +40,15 @@ export function Modal({
   footer?: React.ReactNode;
   wide?: boolean;
 }) {
+  useBodyScrollLock();
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
     };
   }, [onClose]);
 

@@ -21,7 +21,7 @@ import type {
 import { DEFAULT_SETTINGS, EMPTY_DATA, PALETTE } from './types';
 import { idbGet, idbSet, lsGet, lsSet } from './db';
 import { computeProgress, contentKindOf, periodKeyOf } from './lib/progress';
-import { dayKey, nowStamp } from './lib/date';
+import { dayKey, fmtMinutes, nowStamp } from './lib/date';
 
 const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -359,6 +359,14 @@ interface StoreApi {
 
 const StoreCtx = createContext<StoreApi | null>(null);
 
+/** 专注秒数的简短描述：45 秒 / 13 分 51 秒 / 25 分钟 */
+function fmtSpent(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  if (m <= 0) return `${s} 秒`;
+  return s ? `${m} 分 ${s} 秒` : `${m} 分钟`;
+}
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppData>(EMPTY_DATA);
   const [ready, setReady] = useState(false);
@@ -483,6 +491,53 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...d,
         records: [...d.records, { ...r, id: uid(), ts, date: dayKey(ts) }]
       };
+    };
+    /** 把一段专注补记为 focus 记录并结束计时 */
+    const recordFocus = (d: AppData, item: PlanItem, seconds: number) =>
+      pushRecord(
+        { ...d, timer: null },
+        {
+          periodKey: itemPeriodKey(d, item),
+          setId: item.setId || '',
+          itemId: item.id,
+          kind: 'focus',
+          seconds
+        }
+      );
+    /**
+     * 提前结束或切换时是否记录这段专注：
+     * 满 60 秒按实际秒数记录；不足 60 秒仅在它刚好能让目标从未达标变为达标时记录。
+     */
+    const judgeFocus = (d: AppData, item: PlanItem, seconds: number) => {
+      if (seconds <= 0) return { record: false, doneBefore: false, doneAfter: false, focusAfter: 0 };
+      const periodKey = itemPeriodKey(d, item);
+      const doneBefore = computeProgress(item, d.records, periodKey).done;
+      const ts = nowStamp();
+      const trial: StudyRecord = {
+        id: '__trial__',
+        ts,
+        date: dayKey(ts),
+        periodKey,
+        setId: item.setId || '',
+        itemId: item.id,
+        kind: 'focus',
+        seconds
+      };
+      const after = computeProgress(item, [...d.records, trial], periodKey);
+      return {
+        record: seconds >= 60 || (!doneBefore && after.done),
+        doneBefore,
+        doneAfter: after.done,
+        focusAfter: after.focusSec
+      };
+    };
+    /** 本次专注的结果提示（结束 / 切换共用） */
+    const focusResultText = (item: PlanItem, seconds: number, info: ReturnType<typeof judgeFocus>) => {
+      if (!info.record) return `「${item.title}」本次专注 ${fmtSpent(seconds)} 不足 1 分钟且未达标，未计入时长`;
+      if (!info.doneBefore && info.doneAfter) return `本次专注 ${fmtSpent(seconds)} 已计入「${item.title}」，目标已达标`;
+      return `本次专注 ${fmtSpent(seconds)} 已计入「${item.title}」（累计 ${fmtMinutes(
+        info.focusAfter / 60
+      )} / ${fmtMinutes(item.targetMinutes)}）`;
     };
     /** 节点当前承载的内容类型；空节点返回 null */
     const lockOf = (d: AppData, nodeId: string | null): 'node' | 'item' | null => {
@@ -748,25 +803,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         commit((d) => ({ ...d, records: [] }));
       },
       startTimer(itemId) {
+        const state = dataRef.current;
+        const target = state.items.find((i) => i.id === itemId);
+        if (!target || target.scope === 'due') return;
+        const prev = state.timer;
+        // 切换到另一个目标时，先把上一个目标尚未结算的专注时间处理掉，不再静默丢弃
+        const prevItem =
+          prev && prev.phase === 'focus' && prev.itemId !== itemId
+            ? state.items.find((i) => i.id === prev.itemId)
+            : undefined;
+        const prevSpent = prevItem && prev ? Math.floor(elapsedOf(prev)) : 0;
+        const prevInfo = prevItem ? judgeFocus(state, prevItem, prevSpent) : null;
         commit((d) => {
-          const item = d.items.find((i) => i.id === itemId);
-          if (!item) return d;
-          if (item.scope === 'due') return d;
-          const minutes = item.pomoMinutes > 0 ? item.pomoMinutes : d.settings.focusMinutes;
+          const base = prevItem && prevInfo?.record ? recordFocus(d, prevItem, prevSpent) : d;
+          const minutes = target.pomoMinutes > 0 ? target.pomoMinutes : base.settings.focusMinutes;
           return {
-            ...d,
+            ...base,
             timer: {
               itemId,
-              setId: item.setId || '',
+              setId: target.setId || '',
               phase: 'focus',
               durationSec: Math.max(1, Math.round(minutes * 60)),
               accumulated: 0,
               startedAt: nowStamp(),
-              auto: d.settings.autoNextPomodoro !== false,
+              auto: base.settings.autoNextPomodoro !== false,
               chained: false
             }
           };
         });
+        if (prevItem && prevInfo && prevSpent > 0) {
+          toast(`已切换计时：${focusResultText(prevItem, prevSpent, prevInfo)}`);
+        }
       },
       pauseTimer() {
         commit((d) => {
@@ -782,24 +849,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
       },
       abandonTimer() {
-        commit((d) => {
-          const t = d.timer;
-          if (!t) return d;
-          const spent = Math.floor(elapsedOf(t));
-          if (t.phase === 'focus' && spent >= 60) {
-            const item = d.items.find((i) => i.id === t.itemId);
-            if (item) {
-              return pushRecord({ ...d, timer: null }, {
-                periodKey: itemPeriodKey(d, item),
-                setId: item.setId || '',
-                itemId: item.id,
-                kind: 'focus',
-                seconds: spent
-              });
-            }
-          }
-          return { ...d, timer: null };
-        });
+        const state = dataRef.current;
+        const t = state.timer;
+        if (!t) return;
+        const spent = Math.floor(elapsedOf(t));
+        const item = t.phase === 'focus' ? state.items.find((i) => i.id === t.itemId) : undefined;
+        if (item && spent > 0) {
+          const info = judgeFocus(state, item, spent);
+          commit((d) => (info.record ? recordFocus(d, item, spent) : { ...d, timer: null }));
+          toast(`已结束计时：${focusResultText(item, spent, info)}`);
+          return;
+        }
+        commit((d) => ({ ...d, timer: null }));
       },
       completeTimer() {
         commit((d) => {

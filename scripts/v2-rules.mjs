@@ -212,7 +212,13 @@ check('一般目标达标后自动清零进入下一轮', r5b && !r5b.done && r5
 
 // ============ 每周目标：按周一为周期键 ============
 await openSheet('本周刷题 5 道');
-for (const t of ['错题回顾', '总结复杂度', '手写一遍快排']) await toggleSheetTask(t);
+// 演示数据里过去几天按工作日偏移生成过本周期任务，先勾掉当前仍未勾选的任务，避免测试结果随星期几变化
+const uncheckedWeekly = await page.evaluate(() =>
+  [...document.querySelectorAll('.modal .task-item')]
+    .filter((e) => !e.querySelector('.check.on'))
+    .map((e) => e.textContent.trim())
+);
+for (const t of uncheckedWeekly) await toggleSheetTask(t);
 await sleep(400);
 await closeSheet();
 d = await storeNow();
