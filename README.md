@@ -4,6 +4,8 @@
 
 无需注册账号，数据默认保存在本机浏览器；连接本地数据文件夹后，每次修改都会自动写入可读的 JSON 文件，刷新页面或清理浏览器数据前都能保留备份。
 
+**在线使用**：<https://xingchen-jin.github.io/study-plan/>（GitHub Pages，HTTPS，桌面可直接安装为应用，手机可添加到主屏幕；本仓库 `main` 每次推送由 GitHub Actions 自动构建并部署）。
+
 ---
 
 ## 界面一览
@@ -63,15 +65,19 @@ npm run dev
 
 开发模式不注册 Service Worker，因此离线缓存与「安装为应用」需使用上面的构建预览方式。
 
-### 方式三：部署到静态托管
+### 方式三：直接使用在线版或部署到静态托管
 
-`npm run build` 生成的 `dist/` 目录可以直接部署到 GitHub Pages、Vercel、Netlify、Nginx 或任意子目录（构建产物使用相对路径）。若要通过 HTTPS 域名安装 PWA 并使用本地文件夹自动保存，请确保站点运行在 HTTPS 或 localhost 下。
+- 官方在线版：<https://xingchen-jin.github.io/study-plan/>（本仓库 `main` 推送后由 `.github/workflows/deploy-pages.yml` 自动构建 `dist/` 并发布到 GitHub Pages，源码分支保持干净，不提交构建产物）。
+- 自己部署：`npm run build` 生成的 `dist/` 目录可以直接部署到 GitHub Pages、Vercel、Netlify、Nginx 或任意子目录（构建产物使用相对路径）。
+  - **GitHub Pages（Actions 方式）**：fork 或使用本仓库 → 仓库 Settings → Pages → Build and deployment → Source 选择「GitHub Actions」→ 推送到 `main` 即自动发布（或手动运行「Deploy to GitHub Pages」工作流）。
+  - **Vercel / Netlify / Cloudflare Pages**：关联仓库，构建命令 `npm run build`，输出目录 `dist`。
+- 若要通过 HTTPS 域名安装 PWA 并使用本地文件夹自动保存，请确保站点运行在 HTTPS 或 localhost 下（`dist` 里的资源使用相对路径，`<用户名>.github.io/<仓库名>/` 子路径也可正常工作）。
 
 ### 方式四：在手机上安装使用（Android / iPhone）
 
 手机可以像安装 App 一样把「学习计划」添加到主屏幕并离线使用，但**必须先通过 HTTPS 地址访问**（`localhost` 只在本机有效，手机打不开），所以请先按「方式三」把 `dist/` 部署到任意 HTTPS 静态托管，例如：
 
-- **GitHub Pages**：把 `dist/` 里的全部文件推到仓库的 `gh-pages` 分支，然后在仓库 Settings → Pages 中选择该分支并启用；
+- **GitHub Pages**：直接使用官方在线版 <https://xingchen-jin.github.io/study-plan/>；或用本仓库 / fork 在 Settings → Pages → Source 选择「GitHub Actions」，推送到 `main` 自动构建发布；
 - **Vercel / Netlify / Cloudflare Pages**：新建项目，直接上传 `dist/` 或关联仓库并设置构建输出目录为 `dist`。
 
 部署好后，用手机浏览器打开得到的 `https://...` 地址：

@@ -266,6 +266,7 @@ node scripts/pwa-check.mjs      # CDP Page.getInstallabilityErrors 可安装性�
 ## 八、部署与兼容性说明
 
 - `npm run build` 输出 `dist/`，可部署到任意静态托管或子目录（相对路径资源）。
+- 官方 GitHub Pages 部署：`.github/workflows/deploy-pages.yml` 在 `main` 推送（或手动触发）时用 Node 22 `npm ci && npm run build`，将 `dist/` 作为 Pages artifact 发布（`actions/configure-pages@v5` + `upload-pages-artifact@v3` + `deploy-pages@v4`，权限 `contents: read / pages: write / id-token: write`）。仓库 Settings → Pages → Source 需为「GitHub Actions」（工作流中 `enablement: true` 会尝试自动开启）；`main` 仍只保留源码，不提交 `dist/`。站点地址：<https://xingchen-jin.github.io/study-plan/>。
 - PWA 安装、Service Worker 与 File System Access API 需要安全上下文（HTTPS 或 localhost）。
 - 桌面 Edge / Chrome 支持完整功能；Firefox / Safari 与移动端支持计划、计时、统计与离线，但不支持写入可见本地文件夹（降级为浏览器内保存 + JSON 导出，也没有 `打开数据文件夹.bat`）。
 - 移动端安装（Android Chrome / Edge、iPhone Safari「添加到主屏幕」）必须先部署到 HTTPS 静态托管，步骤与能力差异见 [README 的「方式四」](../README.md#安装)。
